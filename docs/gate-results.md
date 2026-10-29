@@ -47,7 +47,8 @@ Fork: `jtrefon/llama.cpp-turboq-mtp`, HEAD `4efd34b` (2026-09-25), parent `Indra
 |---|---|
 | Base predates `qwen35` | False. `qwen35` and `qwen35_mtp` are present. MTP flag is `--spec-type mtp`. |
 | Needs no patch | False. `fattn.cu:340-343` registers `FATTN_VEC_CASES_ALL_D(PLANAR3_0, PLANAR3_0)` and iso3/planar4/iso4, but `template-instances/` ships no planar or iso file. Link will fail. |
-| Suggested patch is sufficient | False. Deleting those lines makes planar3/iso3 hit `GGML_ABORT("fatal error")`; the KV type becomes unusable. |
-| Unblocking work | Add `fattn-vec-instance-planar3-planar3.cu` and `...iso3-iso3.cu` modelled on `fattn-vec-instance-q4_0-q4_0.cu`, then build with `-DCMAKE_CUDA_ARCHITECTURES=61`. |
+| Kernel support is absent | False. `fattn-planar-iso.cuh` provides `vec_dot_fattn_vec_KQ_planar3_0` and the V dequant, and `fattn-common.cuh:7` includes it. Only the instantiations are missing. |
+| Suggested patch is sufficient | False. Deleting the registrations makes planar3/iso3 hit `GGML_ABORT("fatal error")`; the KV type becomes unusable. |
+| Unblocking work | Add `fattn-vec-instance-planar3-planar3.cu` and `...iso3-iso3.cu` (D = 64, 128, 256) modelled on `fattn-vec-instance-q4_0-q4_0.cu`, register both in `ggml/src/ggml-cuda/CMakeLists.txt`, then build with `-DCMAKE_CUDA_ARCHITECTURES=61`. D=256 is mandatory: Qwen3.8 attention head_dim is 256. |
 
 Value of planar3 at 128k on this model: KV drops from 2.13 GiB to 1.47 GiB. 128k already fits at 10909 MiB, so the gain is headroom, not a new tier.
