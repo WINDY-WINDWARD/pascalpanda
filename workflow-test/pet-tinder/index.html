@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pet Tinder</title>
+<style>
+  :root {
+    --bg: #14161d;
+    --bg2: #1b1e27;
+    --card: #232839;
+    --text: #f3f5fb;
+    --muted: #9aa3b5;
+    --pastel-rose: #ffb6c1;
+    --pastel-mint: #a3e0c0;
+    --pastel-sky: #9fd4ff;
+    --pastel-butter: #ffe28a;
+    --pastel-lav: #d5b7ff;
+    --shadow: 0 18px 40px rgba(0, 0, 0, .45);
+    --radius: 22px;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+
+  .app {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 24px 16px 40px;
+  }
+
+  header {
+    width: 100%;
+    max-width: 480px;
+    text-align: center;
+    margin-bottom: 24px;
+  }
+
+  h1 {
+    font-size: 1.6rem;
+    letter-spacing: .02em;
+    margin: 0 0 6px;
+  }
+
+  h1 .heart { color: var(--pastel-rose); }
+
+  .tagline {
+    color: var(--muted);
+    font-size: .95rem;
+  }
+
+  .stack-wrap {
+    position: relative;
+    width: 340px;
+    height: 420px;
+    max-width: 86vw;
+  }
+
+  .card {
+    position: absolute;
+    inset: 0;
+    background: var(--card);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    touch-action: none;
+    will-change: transform;
+    transition: transform .3s cubic-bezier(.2, .8, .3, 1), opacity .3s;
+  }
+
+  .card.dragging { transition: none; }
+
+  .portrait {
+    height: 240px;
+    width: 100%;
+    background: linear-gradient(160deg, rgba(255,255,255,.05), rgba(255,255,255,0));
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .portrait svg { width: 100%; height: 100%; }
+
+  .info {
+    padding: 16px 18px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .name {
+    font-size: 1.25rem;
+    font-weight: 700;
+  }
+
+  .meta { color: var(--muted); font-size: .95rem; }
+
+  .bio {
+    margin-top: 8px;
+    color: var(--text);
+    font-size: .95rem;
+    line-height: 1.4;
+  }
+
+  .actions {
+    width: 100%;
+    max-width: 340px;
+    display: flex;
+    gap: 12px;
+    margin-top: 28px;
+  }
+
+  button.action {
+    flex: 1;
+    border: none;
+    padding: 16px;
+    border-radius: var(--radius);
+    font-size: 1.05rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: transform .2s, box-shadow .2s;
+    background: transparent;
+  }
+
+  .like { color: var(--pastel-rose); }
+  .nope { color: var(--pastel-sky); }
+
+  button.action:hover { transform: scale(1.03); }
+
+  .hint {
+    margin-top: 20px;
+    color: var(--muted);
+    font-size: .85rem;
+  }
+
+  .empty {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(20,22,29,.7);
+    border-radius: var(--radius);
+    text-align: center;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .empty.show {
+    opacity: 1;
+    pointer-events: auto;
+    transition: opacity .3s;
+  }
+
+  .empty p { font-size: 1.1rem; margin: 0 0 16px; }
+
+  #restart {
+    border: none;
+    padding: 12px 22px;
+    border-radius: var(--radius);
+    background: var(--pastel-butter);
+    color: #2a2408;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .match-banner {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(10,12,20,.55);
+    opacity: 0;
+    pointer-events: none;
+    z-index: 9;
+  }
+
+  .match-banner.show {
+    opacity: 1;
+    transition: opacity .3s;
+  }
+
+  .match-card {
+    background: var(--bg2);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 40px 36px;
+    text-align: center;
+    animation: pop .5s ease;
+  }
+
+  @keyframes pop {
+    from { transform: scale(.7); opacity: 0; }
+    to { transform: scale(1); opacity: 1; }
+  }
+
+  .match-card h2 {
+    color: var(--pastel-rose);
+    font-size: 1.8rem;
+    margin: 0 0 8px;
+  }
+
+  .match-card p { color: var(--muted); }
+
+</style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>Pet Tinder <span class="heart">&#9829;</span></h1>
+      <p class="tagline">Find your new best friend.</p>
+    </header>
+
+    <div class="stack-wrap" id="stack"></div>
+
+    <div class="actions">
+      <button class="action like" id="likeBtn">Like</button>
+      <button class="action nope" id="nopeBtn">Nope</button>
+    </div>
+
+    <p class="hint">Drag a card, tap Like or Nope, or use the arrow keys.</p>
+
+    <div class="empty" id="empty">
+      <div>
+        <p>No more pets in the stack.</p>
+        <button id="restart">Start over</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="match-banner" id="banner">
+    <div class="match-card">
+      <h2>It&#8217;s a Match!</h2>
+      <p id="matchName"></p>
+    </div>
+  </div>
+
+<script>
+  "use strict";
+
+  const PETS = [
+    {
+      name: "Biscuit", age: 3, breed: "Corgi", bio: "Certified professional snack inspector. Zero regrets.",
+      svg: `<svg viewBox="0 0 200 160"><rect width="200" height="160" fill="#ffe28a"/><ellipse cx="100" cy="95" rx="70" ry="55" fill="#f4d28c"/><circle cx="100" cy="70" r="38" fill="#fff2cf"/><ellipse cx="100" cy="66" rx="14" ry="10" fill="#5a3b1e"/><circle cx="88" cy="62" r="5" fill="#1d1d1d"/><circle cx="112" cy="62" r="5" fill="#1d1d1d"/><ellipse cx="100" cy="74" rx="9" ry="6" fill="#3a2a12"/><path d="M88 84 Q100 96 112 84" stroke="#5a3b1e" stroke-width="3" fill="none"/></svg>`
+    },
+    {
+      name: "Pip", age: 2, breed: "Ragdoll", bio: "Sleeps 17 hours a day. The other seven are naps.",
+      svg: `<svg viewBox="0 0 200 160"><rect width="200" height="160" fill="#a3e0c0"/><ellipse cx="100" cy="95" rx="64" ry="52" fill="#f7d9b8"/><circle cx="100" cy="70" r="36" fill="#fff"/><path d="M78 50 Q100 30 122 50" stroke="#e9c49a" stroke-width="3" fill="none"/><circle cx="86" cy="64" r="5" fill="#1d1d1d"/><circle cx="114" cy="64" r="5" fill="#1d1d1d"/><ellipse cx="100" cy="72" rx="8" ry="5" fill="#3a2a12"/><path d="M90 82 Q100 90 110 82" stroke="#3a2a12" stroke-width="3" fill="none"/></svg>`
+    },
+    {
+      name: "Waffle", age: 4, breed: "Dachshund", bio: "Professional couch potato. Also a certified nap artist.",
+      svg: `<svg viewBox="0 0 200 160"><rect width="200" height="160" fill="#9fd4ff"/><ellipse cx="100" cy="95" rx="62" ry="50" fill="#d7b08a"/><circle cx="100" cy="70" r="36" fill="#f2e2c9"/><path d="M84 46 Q100 28 116 46" stroke="#b58a5a" stroke-width="3" fill="none"/><circle cx="86" cy="64" r="5" fill="#1d1d1d"/><circle cx="114" cy="64" r="5" fill="#1d1d1d"/><ellipse cx="100" cy="72" rx="8" ry="5" fill="#3a2a12"/><path d="M90 82 Q100 90 110 82" stroke="#3a2a12" stroke-width="3" fill="none"/></svg>`
+    },
+    {
+      name: "Nimbus", age: 5, breed: "Cavalier", bio: "Takes a nap every four hours. Please respect the schedule.",
+      svg: `<svg viewBox="0 0 200 160"><rect width="200" height="160" fill="#d5b7ff"/><ellipse cx="100" cy="95" rx="64" ry="52" fill="#efe3cf"/><circle cx="100" cy="70" r="36" fill="#fff"/><path d="M82 48 Q100 30 118 48" stroke="#c9a3e0" stroke-width="3" fill="none"/><circle cx="86" cy="64" r="5" fill="#1d1d1d"/><circle cx="114" cy="64" r="5" fill="#1d1d1d"/><ellipse cx="100" cy="72" rx="8" ry="5" fill="#3a2a12"/><path d="M90 82 Q100 90 110 82" stroke="#3a2a12" stroke-width="3" fill="none"/></svg>`
+    }
+  ];
+
+  const stackEl = document.getElementById("stack");
+  const emptyEl = document.getElementById("empty");
+  const bannerEl = document.getElementById("banner");
+  const matchNameEl = document.getElementById("matchName");
+  const likeBtn = document.getElementById("likeBtn");
+  const nopeBtn = document.getElementById("nopeBtn");
+  const restartBtn = document.getElementById("restart");
+
+  let cards = [];
+  let currentDragCard = null;
+  let pointerStart = { x: 0, y: 0 };
+  let dragging = false;
+  let matched = false;
+
+  function makeCard(pet) {
+    const card = document.createElement("div");
+    card.className = "card";
+    card.dataset.name = pet.name;
+    card.innerHTML =
+      `<div class="portrait">${pet.svg}</div>` +
+      `<div class="info">` +
+        `<span class="name">${pet.name}</span>` +
+        `<span class="meta">${pet.breed}, ${pet.age} years old</span>` +
+        `<p class="bio">${pet.bio}</p>` +
+      `</div>`;
+    stackEl.appendChild(card);
+    return card;
+  }
+
+  function buildStack() {
+    cards.forEach((c) => c.remove());
+    cards = [];
+    PETS.forEach((pet, i) => {
+      const card = makeCard(pet);
+      card.style.zIndex = String(i + 1);
+      cards.push(card);
+    });
+  }
+
+  function onPointerDown(e) {
+    if (e.pointerType === "mouse" && !e.buttons) return;
+    dragging = true;
+    pointerStart = { x: e.clientX, y: e.clientY };
+    currentDragCard.style.transition = "none";
+    stackEl.setPointerCapture(e.pointerId);
+  }
+
+  function onPointerMove(e) {
+    if (!dragging || !currentDragCard) return;
+    const dx = e.clientX - pointerStart.x;
+    const dy = e.clientY - pointerStart.y;
+    currentDragCard.style.transform = `translate(${dx}px, ${dy}px) rotate(${dx * 0.25}deg)`;
+  }
+
+  function onPointerUp(e) {
+    if (!dragging || !currentDragCard) return;
+    dragging = false;
+    currentDragCard.style.transition = "transform .3s cubic-bezier(.2, .8, .3, 1), opacity .3s";
+    const dx = e.clientX - pointerStart.x;
+    if (dx > 90) {
+      swipeRight();
+    } else if (dx < -90) {
+      swipeLeft();
+    } else {
+      currentDragCard.style.transform = "translate(0, 0) rotate(0deg)";
+    }
+  }
+
+  function swipeRight() {
+    if (!cards.length) return;
+    const card = cards[0];
+    matched = true;
+    card.style.transition = "transform .45s cubic-bezier(.2, .8, .3, 1), opacity .3s";
+    card.style.transform = "translate(70%, -10%) rotate(28deg)";
+    card.style.opacity = "0";
+    setTimeout(() => {
+      cards.shift();
+      showBanner(card.dataset.name);
+      refreshStack();
+    }, 450);
+  }
+
+  function swipeLeft() {
+    if (!cards.length) return;
+    const card = cards[0];
+    matched = false;
+    card.style.transition = "transform .45s cubic-bezier(.2, .8, .3, 1), opacity .3s";
+    card.style.transform = "translate(-70%, -10%) rotate(-28deg)";
+    card.style.opacity = "0";
+    setTimeout(() => {
+      cards.shift();
+      refreshStack();
+    }, 450);
+  }
+
+  function showBanner(name) {
+    matchNameEl.textContent = name;
+    bannerEl.classList.add("show");
+    setTimeout(() => {
+      bannerEl.classList.remove("show");
+    }, 1400);
+  }
+
+  function refreshStack() {
+    if (cards.length === 0) {
+      emptyEl.classList.add("show");
+    } else {
+      emptyEl.classList.remove("show");
+    }
+  }
+
+  function restart() {
+    bannerEl.classList.remove("show");
+    buildStack();
+    refreshStack();
+  }
+
+  likeBtn.addEventListener("click", () => swipeRight());
+  nopeBtn.addEventListener("click", () => swipeLeft());
+  restartBtn.addEventListener("click", restart);
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowRight") swipeRight();
+    else if (e.key === "ArrowLeft") swipeLeft();
+  });
+
+  stackEl.addEventListener("pointerdown", onPointerDown);
+  stackEl.addEventListener("pointermove", onPointerMove);
+  stackEl.addEventListener("pointerup", onPointerUp);
+  stackEl.addEventListener("pointercancel", () => { dragging = false; });
+
+  buildStack();
+  refreshStack();
+</script>
+</body>
+</html>
