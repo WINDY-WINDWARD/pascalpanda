@@ -1,0 +1,27 @@
+# Large payloads: model weights, runtime binaries, zip downloads
+models/
+bin/
+logs/
+*.gguf
+*.zip
+*.7z
+*.tar.gz
+*.exe
+*.dll
+*.lib
+*.pdb
+
+# Cloned upstream forks and build trees
+src/
+build/
+**/build/
+CMakeFiles/
+CMakeCache.txt
+
+# Worktrees created by agent sessions
+.worktrees/
+
+# Scratch
+*.tmp
+*.bak
+*.out
