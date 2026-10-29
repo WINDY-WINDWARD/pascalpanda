@@ -1,0 +1,62 @@
+{
+  "$comment": "Profiles for tools/llama-autostart.mjs. 'home' is the checkout that holds bin/ and the model files. All model paths are relative to it.",
+  "home": "C:/Users/<you>/Desktop/llmmodels/desk",
+  "defaultModel": "crow-9b",
+  "server": {
+    "exe": "bin/llama-b11981/llama-server.exe",
+    "host": "127.0.0.1",
+    "port": 8081
+  },
+  "proxy": {
+    "host": "127.0.0.1",
+    "port": 8090,
+    "idleSeconds": 900,
+    "startTimeoutSeconds": 240,
+    "commonArgs": [
+      "-c", "131072",
+      "-ngl", "99",
+      "-fa", "on",
+      "--cache-type-k", "q4_0",
+      "--cache-type-v", "q4_0",
+      "-b", "2048",
+      "-ub", "512",
+      "-t", "8",
+      "-tb", "8",
+      "--parallel", "1",
+      "--jinja"
+    ]
+  },
+  "models": {
+    "crow-9b": {
+      "name": "Crow-9B (Qwen3.5-9B) high reasoning",
+      "file": "Crownelius/Crow-9B-HERETIC-4.6/Qwen3.5-9B-heretic-v2.Q4_K_M.gguf",
+      "context": 131072,
+      "vramMiB": 8500,
+      "args": [
+        "--reasoning", "on",
+        "--reasoning-effort", "high",
+        "--reasoning-budget", "2048",
+        "--reasoning-budget-message", "I have thought enough. Stop reasoning and write the final answer now."
+      ]
+    },
+    "qwen3.8-27b": {
+      "name": "Qwen3.8-27B IQ2_XXS medium reasoning",
+      "file": "models/Qwen3.8-27B-UD-IQ2_XXS.gguf",
+      "context": 131072,
+      "vramMiB": 11100,
+      "args": [
+        "--reasoning", "on",
+        "--reasoning-effort", "medium",
+        "--reasoning-budget", "2048",
+        "--reasoning-budget-message", "I have thought enough. Stop reasoning and write the final answer now."
+      ]
+    },
+    "gemma-4-e4b": {
+      "name": "Gemma 4 E4B (no reasoning mode)",
+      "file": "lmstudio-community/gemma-4-E4B-it-GGUF/gemma-4-E4B-it-Q4_K_M.gguf",
+      "context": 131072,
+      "vramMiB": 5600,
+      "args": []
+    }
+  }
+}
