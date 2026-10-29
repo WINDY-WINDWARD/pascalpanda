@@ -35,7 +35,9 @@ function Get-GpuVramUsedMb {
         if ($LASTEXITCODE -eq 0 -and $smiOut) {
             return [double]($smiOut.Trim().Split("`n")[0].Trim())
         }
-    } catch {}
+    } catch {
+        Write-Verbose "nvidia-smi query failed: $($_.Exception.Message)"
+    }
     return $null
 }
 
@@ -95,6 +97,39 @@ $fillerSentences = @(
 $questionSuffix = "`n`nQuestion: Based on the above background, write a concise summary of the key benchmark objectives."
 $suffixTokens = [int][Math]::Ceiling($questionSuffix.Length / 4.0)
 
+function New-FillerText {
+    param([int]$TargetChars, [string[]]$Sentences)
+    if ($TargetChars -le 0) { return "" }
+    $sb = New-Object System.Text.StringBuilder
+    $i = 0
+    while ($sb.Length -lt $TargetChars) {
+        [void]$sb.Append($Sentences[$i % $Sentences.Count])
+        [void]$sb.Append(" [$($i + 1)] ")
+        $i++
+    }
+    return $sb.ToString().Substring(0, [Math]::Min($TargetChars, $sb.Length))
+}
+
+function Get-PromptTokenCount {
+    param([string]$Text, [string]$BaseUrl, [int]$TimeoutSec)
+    try {
+        $body = @{ content = $Text } | ConvertTo-Json -Compress
+        $r = Invoke-RestMethod -Uri "$BaseUrl/tokenize" -Method Post -Body $body -ContentType "application/json" -TimeoutSec $TimeoutSec
+        if ($r -and $r.tokens) { return [int]$r.tokens.Count }
+        return $null
+    } catch {
+        Write-Verbose "Server /tokenize unavailable: $($_.Exception.Message)"
+        return $null
+    }
+}
+
+# Leave room for generation and a safety margin inside the slot context.
+$tokenBudget = 130800
+$parsedCtx = 0
+if ([int]::TryParse([string]$modelNCtx, [ref]$parsedCtx) -and $parsedCtx -gt 0) {
+    $tokenBudget = $parsedCtx - $GenTokens - 64
+}
+
 $resultsList = @()
 $maxVramDuring = $vramBefore
 
@@ -104,20 +139,28 @@ Write-Host ""
 Write-Host ("-" * 86)
 
 foreach ($targetDepth in $Depths) {
-    $neededTokens = $targetDepth - $suffixTokens
+    $neededTokens = [Math]::Min($targetDepth, $tokenBudget) - $suffixTokens
     if ($neededTokens -lt 0) {
         $neededTokens = 0
     }
-    $targetChars = $neededTokens * 4
-    $fillerBuilder = New-Object System.Text.StringBuilder
-    $sentenceIndex = 0
-    while ($fillerBuilder.Length -lt $targetChars) {
-        [void]$fillerBuilder.Append($fillerSentences[$sentenceIndex % $fillerSentences.Count])
-        [void]$fillerBuilder.Append(" [$($sentenceIndex + 1)] ")
-        $sentenceIndex++
+
+    # Grow the filler, ask the server for the exact token count, shrink if needed.
+    $charsPerToken = 4.0
+    $estimatedTokens = $null
+    $promptText = $null
+    for ($attempt = 0; $attempt -lt 5; $attempt++) {
+        $targetChars = [int]($neededTokens * $charsPerToken)
+        $promptText = (New-FillerText -TargetChars $targetChars -Sentences $fillerSentences) + $questionSuffix
+        $exact = Get-PromptTokenCount -Text $promptText -BaseUrl $cleanBaseUrl -TimeoutSec $TimeoutSec
+        if ($null -eq $exact) { break }
+        $estimatedTokens = $exact
+        if ($exact -le $tokenBudget) { break }
+        $charsPerToken = [Math]::Max(2.0, $charsPerToken * ($tokenBudget / [double]$exact) * 0.97)
     }
-    $fullFiller = $fillerBuilder.ToString().Substring(0, [Math]::Min($targetChars, $fillerBuilder.Length))
-    $promptText = $fullFiller + $questionSuffix
+    if ($null -ne $estimatedTokens -and $estimatedTokens -gt $tokenBudget) {
+        Write-Error "Depth $targetDepth tokenizes to $estimatedTokens tokens, above budget $tokenBudget. Refusing to send it."
+        exit 1
+    }
 
     for ($run = 1; $run -le $Runs; $run++) {
         $requestBody = @{
@@ -155,6 +198,11 @@ foreach ($targetDepth in $Depths) {
         $promptTokens = $resp.timings.prompt_n
         $promptTokPerSec = [double]$resp.timings.prompt_per_second
         $predictTokPerSec = [double]$resp.timings.predicted_per_second
+
+        if ([int]$promptTokens -gt $tokenBudget) {
+            Write-Error "Server processed $promptTokens prompt tokens, above budget $tokenBudget. The context was overrun; the number is invalid."
+            exit 1
+        }
 
         ("{0,-10} {1,-10} {2,-15} {3,-18:N2} {4,-18:N2} {5,-10}" -f $targetDepth, $run, $promptTokens, $promptTokPerSec, $predictTokPerSec, $(if ($vramPostCall) { $vramPostCall } else { "N/A" }))
 

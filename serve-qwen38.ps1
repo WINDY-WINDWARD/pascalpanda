@@ -14,7 +14,7 @@ param(
     [object]$SpecPMin = $null,
     [int]$Threads = 8,
     [int]$Port = 8080,
-    [switch]$MtP = $true,
+    [switch]$NoMtP,
     [string[]]$Extra = @(),
     [switch]$Quiet
 )
@@ -108,7 +108,7 @@ $argList = @(
     "--port", $Port
 )
 
-if ($MtP.ToBool()) {
+if (-not $NoMtP) {
     $argList += @("--spec-type", "draft-mtp", "--spec-draft-n-max", $SpecDepth)
     if ($null -ne $SpecPMin -and [string]$SpecPMin -ne "") {
         $argList += @("--spec-draft-p-min", $SpecPMin)
@@ -119,7 +119,11 @@ if ($Extra -and $Extra.Count -gt 0) {
     $argList += $Extra
 }
 
-$argString = $argList -join " "
+$quotedArgs = foreach ($a in $argList) {
+    $s = [string]$a
+    if ($s -match '[\s"]') { '"' + ($s -replace '"', '\"') + '"' } else { $s }
+}
+$argString = $quotedArgs -join ' '
 $cmdLine = "`"$serverExe`" $argString"
 $url = "http://127.0.0.1:$Port"
 
@@ -133,17 +137,32 @@ if ($Quiet) {
     return
 }
 
-# 5. Launch process and tee logs
+# 5. Launch process with per-child environment, then restore the caller session
 $logsDir = Join-Path $workspaceRoot "logs"
 if (-not (Test-Path $logsDir)) {
     New-Item -ItemType Directory -Path $logsDir -Force | Out-Null
 }
 
-$logFilePath = Join-Path $logsDir "serve-$Port.log"
-Write-Host "Streaming logs to console and $logFilePath ..."
+$stdoutLog = Join-Path $logsDir "serve-$Port.out.log"
+$stderrLog = Join-Path $logsDir "serve-$Port.err.log"
+$prevGraphOpt = $env:GGML_CUDA_GRAPH_OPT
+$prevModuleLoading = $env:CUDA_MODULE_LOADING
+try {
+    # The child inherits these at process creation.
+    $env:GGML_CUDA_GRAPH_OPT = "1"
+    $env:CUDA_MODULE_LOADING = "LAZY"
+    $proc = Start-Process -FilePath $serverExe -ArgumentList $argString -NoNewWindow -PassThru `
+        -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog
+} finally {
+    # Restore the caller session; assigning $null removes the variable.
+    $env:GGML_CUDA_GRAPH_OPT = $prevGraphOpt
+    $env:CUDA_MODULE_LOADING = $prevModuleLoading
+}
 
-# Child process inherits these; avoids cmd.exe quoting problems on paths with spaces.
-$env:GGML_CUDA_GRAPH_OPT = "1"
-$env:CUDA_MODULE_LOADING = "LAZY"
-
-& $serverExe @argList 2>&1 | Tee-Object -FilePath $logFilePath
+Write-Host "Process id: $($proc.Id)"
+Write-Host "stdout: $stdoutLog"
+Write-Host "stderr: $stderrLog"
+Write-Host "Press Ctrl+C to stop."
+$proc.WaitForExit()
+Write-Host "llama-server exited with code $($proc.ExitCode)"
+exit $proc.ExitCode
