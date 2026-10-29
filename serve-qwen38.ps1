@@ -14,7 +14,7 @@ param(
     [object]$SpecPMin = $null,
     [int]$Threads = 8,
     [int]$Port = 8080,
-    [switch]$NoMtP,
+    [switch]$MtP,
     [string[]]$Extra = @(),
     [switch]$Quiet
 )
@@ -108,7 +108,7 @@ $argList = @(
     "--port", $Port
 )
 
-if (-not $NoMtP) {
+if ($MtP) {
     $argList += @("--spec-type", "draft-mtp", "--spec-draft-n-max", $SpecDepth)
     if ($null -ne $SpecPMin -and [string]$SpecPMin -ne "") {
         $argList += @("--spec-draft-p-min", $SpecPMin)

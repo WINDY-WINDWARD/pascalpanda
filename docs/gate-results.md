@@ -80,3 +80,58 @@ Not paging: `\GPU Adapter Memory(*)\Shared Usage` stays flat at ~465 MB during d
 `planar3_0` runs but is 5.7x slower in decode. The 3-bit centroid lookup plus inverse Givens rotation per element costs more than the bytes it saves. `q8_0` at 128k needs 4.25 GiB of KV, overflows VRAM and lands KV in host memory, which explains its 2 tok/s. Neither is a candidate.
 
 Value of planar3 at 128k on this model: KV drops from 2.13 GiB to 1.47 GiB. 128k already fits at 10909 MiB, so the gain is headroom, not a new tier.
+
+## Recommended command (verified working)
+
+Mainline b11981, IQ2_XXS, full 128k, no speculation:
+
+```
+bin\llama-b11981\llama-server.exe ^
+  -m models\Qwen3.8-27B-UD-IQ2_XXS.gguf ^
+  -c 131072 -ngl 99 -fa on ^
+  --cache-type-k q4_0 --cache-type-v q4_0 ^
+  -b 2048 -ub 512 -t 8 -tb 8 --parallel 1 --jinja ^
+  --host 127.0.0.1 --port 8080
+```
+
+Rules learned the hard way:
+
+- `-ngl 99` must be explicit. Omitting it lets auto-fit place layers badly, which drops decode from 11.5 to 1.3 tok/s.
+- `-fa on` is not optional. Without it the context cannot be created with quantized KV.
+- `-ub 512` keeps the compute buffer small enough to leave room for the 128k KV cache.
+- Do not add `--spec-type` unless the GGUF carries `nextn_predict_layers = 1`.
+
+
+## MTP is impossible at 128k on this card
+
+Speculative decoding needs a GGUF that carries the `nextn` head. Audit of every file on disk:
+
+| File | GiB | `nextn_predict_layers` | Fits at 128k |
+|---|---|---|---|
+| `Qwen3.8-27B-UD-IQ2_XXS` | 6.77 | 0 | yes |
+| `Qwen3.8-27B-Q1Q-XYZ-v2` | 6.15 | 0 | yes |
+| `Qwen3.8-27B-Q2.5-XYZ-v2` | 8.60 | 1 | no, needs ~2.3 GiB offload |
+| `Qwen3.8-27B-Q4_K_M` (local) | 15.66 | 1 | no |
+
+Full residency at 128k allows weights up to about 7.2 GiB. Every file with an MTP head is larger than that. Measured consequence of forcing the combination: `Q2.5 + MTP + -ngl 48` gave **1.04 tok/s**, with the log showing 4.78 s of draft generation for 29 drafts, because each drafted token re-walks the CPU-resident layers.
+
+## Achievable decode at depth (q4_0 KV, 128k allocation, fork binary)
+
+Fit from the measured line `t(d) = 0.0738 + 0.00283 * d/1000` seconds per token:
+
+| Resident context | Decode tok/s |
+|---|---|
+| 548 | 13.9 |
+| 8,192 | 10.4 |
+| 16,384 | 8.4 |
+| 32,768 | 6.1 |
+| 65,536 | 3.9 |
+| 97,129 | 3.2 (measured) |
+
+## What would actually reach the goal
+
+Target: 10 tok/s at 97k depth means 100 ms per token, of which ~74 ms is weight reading. Attention must therefore finish in ~26 ms. One token costs 38 GFLOP of attention at that depth, so the kernel must sustain ~1.5 TFLOPS.
+
+The card proves it can: the same FA kernels reach 3.1 TFLOPS in prefill at batch 512. Batch-1 decode reaches 0.135 TFLOPS because each head has a single query and the sequence loop is serial inside one warp, with no split over the KV axis.
+
+The work required is a split-KV flash-decoding kernel for sm_61 with D=256 and q4_0 K/V, plus the partial-softmax reduction. That is a kernel project, not a configuration change, and it is the only remaining path to the stated goal on this hardware.
