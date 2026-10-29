@@ -51,3 +51,10 @@ Throughput timings are extracted directly from the engine's `timings.prompt_per_
 ## Decision
 - Deployment Decision: PENDING MEASUREMENT
 - Notes / Recommendations: Execute `serve-qwen38.ps1` followed by `bench-qwen38.ps1` once model weights and binary unzipping are complete.
+
+### Benchmark Run: 20261029-172340 (Depths=[110000], GenTokens=200, Runs=1, ModelCtx=131072)
+
+| Target Depth | Run | Prompt Tokens | Prompt tok/s | Decode tok/s | VRAM (MB) |
+|:---|:---|:---|:---|:---|:---|
+| 110000 | 1 | 97129 | 41.50 | 3.22 | 10928 |
+
