@@ -73,6 +73,7 @@ int main(int argc, char ** argv) {
     std::vector<int> kv_lens = {8192, 32768, 97000};
     std::vector<int> splits  = {4, 8, 16, 32};
     if (argc > 1 && std::string(argv[1]) == "quick") { kv_lens = {8192}; splits = {8, 16}; }
+    if (argc > 1 && std::string(argv[1]) == "deep")  { kv_lens = {97000}; splits = {32, 64, 128, 256}; }
 
     std::mt19937 rng(1234);
     std::uniform_int_distribution<int> nib(0, 15);
@@ -104,7 +105,7 @@ int main(int argc, char ** argv) {
         cudaMemcpy(d_K, K.data(), kv_bytes, cudaMemcpyHostToDevice);
         cudaMemcpy(d_V, V.data(), kv_bytes, cudaMemcpyHostToDevice);
 
-        const int max_splits = 32;
+        const int max_splits = 256;
         cudaMalloc(&d_stats, (size_t)max_splits * NQ * sizeof(float2));
         cudaMalloc(&d_acc,   (size_t)max_splits * NQ * D * sizeof(float));
 
@@ -172,3 +173,4 @@ int main(int argc, char ** argv) {
     }
     return 0;
 }
+
