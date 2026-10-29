@@ -135,3 +135,39 @@ Target: 10 tok/s at 97k depth means 100 ms per token, of which ~74 ms is weight 
 The card proves it can: the same FA kernels reach 3.1 TFLOPS in prefill at batch 512. Batch-1 decode reaches 0.135 TFLOPS because each head has a single query and the sequence loop is serial inside one warp, with no split over the KV axis.
 
 The work required is a split-KV flash-decoding kernel for sm_61 with D=256 and q4_0 K/V, plus the partial-softmax reduction. That is a kernel project, not a configuration change, and it is the only remaining path to the stated goal on this hardware.
+
+# Split-KV progress log
+
+## What was tried
+
+| Attempt | Result |
+|---|---|
+| `ngram-mod` speculation (no MTP head needed) | **No effect.** Log shows `#gen drafts = 0`; decode 12.09 vs 11.92 baseline. Not applicable to this workload. |
+| Enable llama.cpp's own stream-K in the vec path (`launch_fattn(..., stream_k=true)`) | **Slower.** 8.81 tok/s vs 11.92 at 4.8k, 9.51 vs 13.54 at 0.5k. The heuristic that disables it on Pascal is correct: the fixup cost outweighs the added parallelism at this occupancy. Reverted. |
+| Purpose-built split-KV kernel (`splitk-lab/`) | **3.1x faster per layer, exact.** Details below. |
+
+## The lab kernel
+
+One CTA per (query head, split), KV range per split, online softmax, FP32 partials, log-sum-exp merge. 256 threads, one output dim per thread.
+
+Correctness: max absolute error vs a double-precision CPU reference is 3e-7 across 8k / 32k / 97k and splits {4, 8, 16, 32}, including lengths not divisible by the split count.
+
+| n_kv | Splits | Partial | Merge | TFLOPS | Read rate |
+|---|---|---|---|---|---|
+| 8192 | 16 | 0.542 ms | 0.012 ms | 0.363 | 102 GB/s |
+| 32768 | 16 | 1.882 ms | 0.013 ms | 0.425 | 120 GB/s |
+| 97000 | 32 | 5.627 ms | 0.020 ms | 0.422 | 119 GB/s |
+
+Projection at 97k: 16 layers x 5.65 ms = 90 ms, plus 74 ms of weight reads = 164 ms/token = **6.1 tok/s**, versus 3.2 today.
+
+## Why it is not yet 10 tok/s
+
+Target needs 1.6 ms per layer (1.47 TFLOPS). The kernel is instruction-bound in the nibble dequant: each q4_0 value costs 4-5 instructions (byte load, nibble extract, half convert, FMA) to produce 2 FLOPs, capping efficiency near 12% of FP32 peak. Occupancy is not the limit (removing the launch-bounds cap changed 0.346 to 0.363), and bandwidth is not the limit (119 of 484 GB/s).
+
+Next optimisations, in order of expected value:
+
+1. `dp4a` int8 dot product for QK (sm_61 has it). Quantise q to int8 per head, unpack k nibbles to int8, 4 MACs per instruction. Halves the instruction cost of 50% of the work.
+2. Vectorised nibble load: one `uint32` yields 8 values via `__byte_perm` instead of 8 byte loads.
+3. 16-position tiles with shared-memory staging to halve sync frequency.
+
+Expected ceiling after all three: 1.0-1.5 TFLOPS, which is 8-10 tok/s. The target sits on the line, not comfortably past it.
