@@ -1,0 +1,10 @@
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.md text eol=lf
+*.json text eol=lf
+*.gguf binary
+*.zip binary
+*.dll binary
+*.exe binary
