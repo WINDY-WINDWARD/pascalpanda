@@ -160,7 +160,7 @@ int main(int argc, char ** argv) {
             const double bytes = (double)NQ * n_kv * 8 * sizeof(Blk) * 2.0;
             const double gbs = bytes / (total * 1e-3) / 1e9;
 
-            const double tok_s = 1000.0 / (74.0 + total);
+            const double tok_s = 1000.0 / (74.0 + 16.0 * total); // 16 full-attention layers
 
             printf("%6d %12.3f %12.3f %10.3f %10.2e %12.1f %10.2f\n",
                    ns, pms, mms, tflops, maxerr, gbs, tok_s);

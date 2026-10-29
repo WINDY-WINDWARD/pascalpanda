@@ -14,7 +14,7 @@ __device__ __forceinline__ float q4_0_value(const block_q4_0_lab * row, int elem
     return (float) (nib - 8) * d;
 }
 
-__global__ __launch_bounds__(256, 2)
+__global__ __launch_bounds__(256)
 void k_splitk_partial(const float        * __restrict__ q,
                       const block_q4_0_lab * __restrict__ K,
                       const block_q4_0_lab * __restrict__ V,
