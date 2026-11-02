@@ -1,78 +1,64 @@
-# Optimisation matrix across the models in this directory
+# Optimization matrix across local models
 
-Hardware: GTX 1080 Ti 11 GB, sm_61, Ryzen 7 2700, 24 GB RAM.
-Runtime: llama.cpp b11981 for the baselines, fork build for split-K tests.
-All runs: `-ngl 99 -fa on -b 2048 -ub 512 -t 8 -tb 8 --parallel 1 --jinja`.
+Hardware: NVIDIA GeForce GTX 1080 Ti (11 GiB VRAM), AMD Ryzen 7 2700, 24 GiB RAM.
+Runtime: llama.cpp b11981 with CUDA support.
 
-## Which optimisation applies to which model
+## Optimizations by model
 
-| Optimisation | Qwen3.8-27B | Crow-9B (Qwen3.5-9B) | Gemma-4-E4B |
-|---|---|---|---|
-| Explicit `-ngl 99` (never rely on auto-fit) | yes | yes | yes |
-| `-fa on` with `q4_0` KV | required | required | required |
-| `q4_0` KV cache | yes, mandatory at 128k | yes | yes |
-| Split-KV kernel (D=256, q4_0, decode) | **yes, 2.4x at depth** | engages, but neutral | **no**, head_dim is 512 |
-| Reasoning effort + budget + hand-off message | yes | yes | no thinking mode |
-| `-ub 512` to keep the compute buffer small | yes | yes | yes |
+| Optimization | Gemma-4-12B | Qwen3.8-27B Turbo FCFusion |
+|---|---|---|
+| GPU layers (`-ngl`) | `-ngl 99` (all 48 layers in VRAM) | `-ngl 42` (partial offload, 23 CPU layers) |
+| Context length (`-c`) | 204800 (200k context) | 131072 (128k context) |
+| Flash attention (`-fa on`) | Required | Required |
+| KV cache quantization | `q4_0` (mandatory for 200k in VRAM) | `q4_0` (mandatory for 128k) |
+| Reasoning budget message | Hand-off message required | Hand-off message required |
+| Batch and micro-batch | `-b 2048 -ub 512` | `-b 2048 -ub 512` |
+| Speculative decoding (MTP) | Not applicable | Disabled (slows decode from 2.89 to 0.82 tok/s) |
+| Speculative decoding (n-gram) | Disabled (slows decode from 22.57 to 19.37 tok/s) | Disabled (slows decode to 1.07 tok/s) |
 
-## Measured throughput
+## Measured throughput and memory
 
-| Model | Weights | VRAM at 128k | Prefill 4.8k | Decode 4.8k | Prefill 97k | Decode 97k |
+| Model | Size | Context | Offload | Peak VRAM | Prefill | Decode |
 |---|---|---|---|---|---|---|
-| Qwen3.8-27B IQ2_XXS | 6.77 GiB | 10909 MiB | 190-215 tok/s | 11.9 tok/s | 41.5 tok/s | 3.2 tok/s |
-| Crow-9B Q4_K_M | 5.24 GiB | 7914 MiB | 831 tok/s | 33.6 tok/s | 245 tok/s | **13.4 tok/s** |
-| Gemma-4-E4B Q4_K_M | 4.97 GiB | 5335 MiB | 1117 tok/s | 35.5 tok/s | not measured | not measured |
+| Gemma-4-12B Q4_K_M | 6.87 GiB | 204800 (200k) | Full (`-ngl 99`) | 9750 MiB | 470 tok/s | 22.57 tok/s |
+| Qwen3.8-27B IQ2_M | 11.29 GiB | 131072 (128k) | Partial (`-ngl 42`) | 10774 MiB | 151 tok/s | 2.89 tok/s |
 
-Crow-9B is the only model that meets the original target of 10+ tok/s at 128k depth.
-Its per-token time at depth is 74.6 ms, of which about 63 ms is weight reading, so
-attention is a small share. That is why split-K does not help it:
+## Why speculative decoding regressed performance
 
-| Crow-9B at 4.8k depth | Decode |
-|---|---|
-| split-K off | 27.84 tok/s |
-| split-K on | 27.66 tok/s |
+1. The Qwen model contains an MTP head. It achieved a 76% draft acceptance rate.
+   However, verifying draft tokens through the 23 CPU-resident layers was slow.
+   Generation speed dropped from 2.89 tok/s to 0.82 tok/s.
+2. N-gram cache speculative decoding added verification overhead on both models.
+   Generation speed on Gemma dropped from 22.57 tok/s to 19.37 tok/s.
+3. Speculative decoding remains disabled for both models on this hardware.
 
-## Reasoning-on developer benchmark
+## Qwen layer offload boundaries
 
-Four coding prompts (Python parse, JS refactor, SQL, debugging), thinking enabled,
-`max_tokens 2048`, with `--reasoning-budget-message` supplying a hand-off
-instruction when the budget is reached.
+The Qwen model size (11.29 GiB) exceeds total GPU memory (11.0 GiB).
 
-| Model | Effort | Answers OK | Reasoning chars | Wall time per prompt | tok/s |
-|---|---|---|---|---|---|
-| Qwen3.8-27B | medium | 4/4 | 612-1266 | 32.6-57.7 s | 6.3-7.4 |
-| Crow-9B | high | 4/4 | 2743-5284 | 36.2-57.8 s | 21.9-27.6 |
+| Configuration | Prefill | Decode | VRAM | Behavior |
+|---|---|---|---|---|
+| `-c 131072 -ngl 37` | 140 tok/s | 2.03 tok/s | 10500 MiB | CPU layers limit throughput |
+| **`-c 131072 -ngl 42`** | **151 tok/s** | **2.89 tok/s** | **10774 MiB** | **Optimal stable allocation** |
+| `-c 131072 -ngl 44` | 129 tok/s | 1.06 tok/s | 10973 MiB | Windows WDDM paging starts |
+| `-c 32768 -ngl 47` | 173 tok/s | 3.13 tok/s | 9610 MiB | Unused VRAM headroom |
+| `-c 32768 -ngl 53` | 196 tok/s | 4.25 tok/s | 10512 MiB | Higher decode, small context |
+| `-c 32768 -ngl 57` | 63 tok/s | 5.12 tok/s | 10863 MiB | Prefill collapses from paging |
 
-## The empty-answer bug and its fix
+Setting `-ngl 42` avoids GPU shared memory paging and preserves the 128k context window.
 
-With thinking enabled and `--reasoning-budget N` but no budget message, Qwen3.8
-returns an empty `content` field: the budget cut ends the thinking block and the
-model emits nothing. A 37-minute OpenCode run produced zero files this way.
+## Reasoning budget configuration
 
-Fix, applied server-side and effective for both Qwen models:
+When reasoning budget limits apply without a budget hand-off message, the model terminates
+thought generation and returns an empty `content` field.
+
+Apply the hand-off message parameter to resolve this issue:
 
 ```
 --reasoning on
---reasoning-effort medium        (or high / xhigh)
---reasoning-budget 2048
---reasoning-budget-message "I have thought enough. Stop reasoning and write the final answer now."
+--reasoning-budget <tokens>
+--reasoning-budget-message "\n\nOK, I have enough to answer now.\n"
 ```
 
-After the fix, 8/8 developer prompts across both models returned a real answer.
-
-Note: `Start-Process -ArgumentList` splits unquoted multi-word arguments. The
-message must be passed as one quoted string or the server exits with
-`error: invalid argument: have`.
-
-## Practical recommendation for developer work with high reasoning
-
-| Task | Model | Setting | Expected speed |
-|---|---|---|---|
-| Daily editing, refactors, tests | **Crow-9B** | `--reasoning-effort high`, budget 2048 | 22-28 tok/s, 13.4 at full depth |
-| Hard reasoning, single hard bug | Qwen3.8-27B | `--reasoning-effort medium`, budget 2048 | 6-7 tok/s |
-| Fast, no reasoning needed | Gemma-4-E4B | no thinking mode | 35 tok/s |
-
-Latency in a harness is dominated by prompt prefill, not generation. A 20k-token
-agent prompt costs about 5.5 minutes of prefill on the 27B at long context and
-about 25 seconds on the 9B at 831 tok/s. That, more than decode speed, decides
-whether the setup feels usable.
+The message notifies the model when the token budget expires. The model then generates
+the final answer in the `content` field.

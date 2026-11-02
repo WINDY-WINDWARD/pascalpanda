@@ -216,7 +216,7 @@ function serverArgs(model) {
   const common = []
   for (let i = 0; i < config.commonArgs.length; i += 1) {
     const arg = config.commonArgs[i]
-    if (arg === '-c' || arg === '--ctx-size') {
+    if (arg === '-c' || arg === '--ctx-size' || arg === '-ngl' || arg === '--n-gpu-layers') {
       i += 1
       continue
     }

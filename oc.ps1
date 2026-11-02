@@ -9,7 +9,7 @@
 .EXAMPLE
     .\oc.ps1
 .EXAMPLE
-    .\oc.ps1 run --model local/crow-9b "Reply with exactly OK"
+    .\oc.ps1 run --model local/gemma-4-12b "Reply with exactly OK"
 #>
 [CmdletBinding()]
 param(

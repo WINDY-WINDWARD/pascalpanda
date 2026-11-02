@@ -1,7 +1,7 @@
 {
-  "$comment": "Profiles for tools/llama-autostart.mjs. 'home' is the checkout that holds bin/ and the model files. All model paths are relative to it.",
+  "$comment": "Profiles for tools/llama-autostart.mjs. 'home' is the checkout that holds bin/ and the model files. All model paths are relative to it. One model is loaded at a time, so each profile carries its own -ngl in 'args'.",
   "home": "C:/Users/<you>/Desktop/llmmodels/desk",
-  "defaultModel": "crow-9b",
+  "defaultModel": "gemma-4-12b",
   "server": {
     "exe": "bin/llama-b11981/llama-server.exe",
     "host": "127.0.0.1",
@@ -11,10 +11,8 @@
     "host": "127.0.0.1",
     "port": 8090,
     "idleSeconds": 900,
-    "startTimeoutSeconds": 240,
+    "startTimeoutSeconds": 300,
     "commonArgs": [
-      "-c", "131072",
-      "-ngl", "99",
       "-fa", "on",
       "--cache-type-k", "q4_0",
       "--cache-type-v", "q4_0",
@@ -27,36 +25,30 @@
     ]
   },
   "models": {
-    "crow-9b": {
-      "name": "Crow-9B (Qwen3.5-9B) high reasoning",
-      "file": "Crownelius/Crow-9B-HERETIC-4.6/Qwen3.5-9B-heretic-v2.Q4_K_M.gguf",
-      "context": 131072,
-      "vramMiB": 8500,
+    "gemma-4-12b": {
+      "name": "Gemma 4 12B Heretic Q4_K_M (reasoning on, 200k context)",
+      "file": "culturerevolt/gemma-4-12b-heretic-abliterated-GGUF/gemma-4-12b-heretic-Q4_K_M.gguf",
+      "context": 204800,
+      "vramMiB": 9800,
       "args": [
+        "-ngl", "99",
         "--reasoning", "on",
-        "--reasoning-effort", "high",
         "--reasoning-budget", "2048",
-        "--reasoning-budget-message", "I have thought enough. Stop reasoning and write the final answer now."
+        "--reasoning-budget-message", "\n\nOK, I have enough to answer now.\n"
       ]
     },
     "qwen3.8-27b": {
-      "name": "Qwen3.8-27B IQ2_XXS medium reasoning",
-      "file": "models/Qwen3.8-27B-UD-IQ2_XXS.gguf",
+      "name": "Qwen3.8-27B Turbo FCFusion IQ2_M (hybrid SSM, medium reasoning)",
+      "file": "DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF/Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-IQ2_M.gguf",
       "context": 131072,
-      "vramMiB": 11100,
+      "vramMiB": 10700,
       "args": [
+        "-ngl", "42",
         "--reasoning", "on",
         "--reasoning-effort", "medium",
-        "--reasoning-budget", "2048",
-        "--reasoning-budget-message", "I have thought enough. Stop reasoning and write the final answer now."
+        "--reasoning-budget", "1024",
+        "--reasoning-budget-message", "\n\nI have thought enough. Stop reasoning and write the final answer now.\n"
       ]
-    },
-    "gemma-4-e4b": {
-      "name": "Gemma 4 E4B (no reasoning mode)",
-      "file": "lmstudio-community/gemma-4-E4B-it-GGUF/gemma-4-E4B-it-Q4_K_M.gguf",
-      "context": 131072,
-      "vramMiB": 5600,
-      "args": []
     }
   }
 }

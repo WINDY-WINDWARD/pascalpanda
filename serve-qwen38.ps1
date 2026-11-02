@@ -4,9 +4,9 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Model = "Qwen3.8-27B-UD-IQ2_XXS.gguf",
+    [string]$Model = "DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF/Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-IQ2_M.gguf",
     [int]$Context = 131072,
-    [int]$Ngl = 99,
+    [int]$Ngl = 42,
     [string]$KvType = "q4_0",
     [int]$UBatch = 512,
     [int]$Batch = 2048,
@@ -55,18 +55,17 @@ if (-not $serverExe) {
 # 2. Resolve Model path
 $resolvedModelPath = $Model
 if (-not (Test-Path $resolvedModelPath)) {
-    $modelsDir = Join-Path $workspaceRoot "models"
-    $candidate = Join-Path $modelsDir $Model
+    $candidate = Join-Path $workspaceRoot $Model
     if (Test-Path $candidate) {
         $resolvedModelPath = $candidate
     } else {
-        $matched = Get-ChildItem -Path $modelsDir -Filter "*$Model*" -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+        $matched = Get-ChildItem -Path $workspaceRoot -Filter "*$Model*" -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($matched) {
             $resolvedModelPath = $matched.FullName
         } elseif (-not $Quiet) {
-            throw "Model file not found matching '$Model' in $modelsDir"
+            throw "Model file not found matching '$Model' in $workspaceRoot"
         } else {
-            $resolvedModelPath = Join-Path $modelsDir $Model
+            $resolvedModelPath = Join-Path $workspaceRoot $Model
         }
     }
 }
