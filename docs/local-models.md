@@ -13,8 +13,8 @@ OpenCode and the supervisor start independently. Any start order works.
 
 | OpenCode ID | File | Context | VRAM | Reasoning |
 |---|---|---|---|---|
-| `local/gemma-4-12b` | `culturerevolt/gemma-4-12b-heretic-abliterated-GGUF/gemma-4-12b-heretic-Q4_K_M.gguf` | 204800 (200k) | 9750 MiB | on (budget 2048) |
-| `local/qwen3.8-27b` | `DavidAU/Qwen3.8-27B-TURBO-.../Qwen3.8-27B-TurboFCFusion-...-IQ2_M.gguf` | 131072 (128k) | 10774 MiB | medium (budget 1024) |
+| `local/gemma-4-12b` | `culturerevolt/gemma-4-12b-heretic-abliterated-GGUF/gemma-4-12b-heretic-Q4_K_M.gguf` | 204800 (200k) | 9750 MiB | on (budget 8192) |
+| `local/qwen3.8-27b` | `DavidAU/Qwen3.8-27B-TURBO-.../Qwen3.8-27B-TurboFCFusion-...-IQ2_M.gguf` | 131072 (128k) | 10774 MiB | medium (budget 8192) |
 
 The system loads only one model at a time. The GPU has 11 GB of VRAM. A model
 swap is required to switch models. A request for a second model waits for active
@@ -58,10 +58,10 @@ Common flags:
 
 Model-specific flags:
 
-- Gemma 12B uses `-ngl 99`, `-c 204800`, `--reasoning on`, `--reasoning-budget 2048`,
+- Gemma 12B uses `-ngl 99`, `-c 204800`, `--reasoning on`, `--reasoning-budget 8192`,
   and `--reasoning-budget-message "\n\nOK, I have enough to answer now.\n"`.
 - Qwen 27B uses `-ngl 42`, `-c 131072`, `--reasoning on`, `--reasoning-effort medium`,
-  `--reasoning-budget 1024`, and `--reasoning-budget-message "\n\nI have thought enough. Stop reasoning and write the final answer now.\n"`.
+  `--reasoning-budget 8192`, and `--reasoning-budget-message "\n\nI have thought enough. Stop reasoning and write the final answer now.\n"`.
 
 The budget hand-off message is mandatory. If you omit the message, budgeted runs
 return empty content.
