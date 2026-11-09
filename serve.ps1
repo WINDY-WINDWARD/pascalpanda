@@ -7,8 +7,11 @@
     /v1/models with all profiles and starts, swaps, and stops the model on
     demand. BLM Terminal and OpenCode connect to the same endpoint.
 
+    A plain launch restarts the proxy: an existing proxy is stopped first,
+    then a fresh one starts. Use -Action preload to load a model.
+
 .EXAMPLE
-    .\serve.ps1                  Start the proxy (models load on first request)
+    .\serve.ps1                  Restart the proxy (models load on first request)
     .\serve.ps1 -Action list     List profiles and check model files
     .\serve.ps1 -Action status   Proxy health plus served model ids
     .\serve.ps1 -Action stop     Stop the proxy and its child server
@@ -27,6 +30,7 @@ $root = $PSScriptRoot
 $proxyScript = Join-Path $root "tools\llama-autostart.mjs"
 $profilesPath = Join-Path $root "tools\llama-profiles.json"
 $logDir = Join-Path $root "logs"
+$pidFile = Join-Path $logDir "llama-autostart.pid"
 $healthUrl = "http://127.0.0.1:$Port/health"
 $modelsUrl = "http://127.0.0.1:$Port/v1/models"
 
@@ -37,6 +41,46 @@ function Test-Proxy {
     } catch {
         return $false
     }
+}
+
+function Get-ProxyPids {
+    $result = @{ proxyPid = $null; childPid = $null }
+    if (Test-Path $pidFile) {
+        try {
+            $data = Get-Content $pidFile -Raw | ConvertFrom-Json
+            $result.proxyPid = $data.proxyPid
+            $result.childPid = $data.childPid
+        } catch { }
+    }
+    return $result
+}
+
+function Stop-Proxy {
+    $pids = Get-ProxyPids
+    if (Test-Proxy) {
+        Write-Host "Stopping proxy ..."
+        try {
+            Invoke-RestMethod -Uri "http://127.0.0.1:$Port/shutdown" -Method Post -TimeoutSec 10 | Out-Null
+        } catch { }
+        $deadline = (Get-Date).AddSeconds(25)
+        while ((Get-Date) -lt $deadline -and (Test-Proxy)) { Start-Sleep -Milliseconds 500 }
+    }
+
+    # Force any leftover supervisor or child process from the pid file.
+    foreach ($pidValue in @($pids.proxyPid, $pids.childPid)) {
+        if ($pidValue) {
+            $proc = Get-Process -Id $pidValue -ErrorAction SilentlyContinue
+            if ($proc) {
+                Write-Host "Force stopping pid $pidValue ($($proc.ProcessName))"
+                Stop-Process -Id $pidValue -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+    Start-Sleep -Milliseconds 700
+
+    $deadline = (Get-Date).AddSeconds(20)
+    while ((Get-Date) -lt $deadline -and (Test-Proxy)) { Start-Sleep -Milliseconds 500 }
+    if (Test-Proxy) { throw "proxy did not stop" }
 }
 
 function Start-Proxy {
@@ -97,14 +141,11 @@ switch ($Action) {
         (Invoke-RestMethod -Uri $modelsUrl -TimeoutSec 3).data | ForEach-Object { Write-Host "  $($_.id)" }
     }
     "stop" {
-        if (-not (Test-Proxy)) {
+        if (-not (Test-Proxy) -and -not (Test-Path $pidFile)) {
             Write-Host "Proxy is not running."
             exit 0
         }
-        Invoke-RestMethod -Uri "http://127.0.0.1:$Port/shutdown" -Method Post -TimeoutSec 10 | Out-Null
-        $deadline = (Get-Date).AddSeconds(20)
-        while ((Get-Date) -lt $deadline -and (Test-Proxy)) { Start-Sleep -Milliseconds 500 }
-        if (Test-Proxy) { Write-Host "Proxy did not stop." -ForegroundColor Red; exit 1 }
+        Stop-Proxy
         Write-Host "Proxy stopped."
     }
     "preload" {
@@ -123,6 +164,10 @@ switch ($Action) {
         Write-Host "Ready: model $($h.model) (pid $($h.childPid))"
     }
     default {
+        if (Test-Proxy -or (Test-Path $pidFile)) {
+            Write-Host "Restarting proxy with $($MyInvocation.MyCommand.Name) ..."
+            Stop-Proxy
+        }
         Start-Proxy
         Write-Host ""
         Write-Host "Endpoint for BLM Terminal and OpenCode: http://127.0.0.1:$Port/v1" -ForegroundColor Green
