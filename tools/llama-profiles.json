@@ -49,6 +49,32 @@
         "--reasoning-budget", "8192",
         "--reasoning-budget-message", "\n\nI have thought enough. Stop reasoning and write the final answer now.\n"
       ]
+    },
+    "blm-finetuned": {
+      "name": "Qwen3.8-4B fine-tuned Q4_K_M (BLM harness)",
+      "file": "C:/Users/<you>/.local/share/opencode/worktree/66bbaa/blm-mcp-harness/out/lora-colab-fixed/blm_qwen38_4b_finetuned_q4_k_m.gguf",
+      "context": 204800,
+      "vramMiB": 3600,
+      "args": [
+        "-ngl", "99",
+        "--reasoning", "off",
+        "--reasoning-budget", "0",
+        "--cache-type-k", "q8_0",
+        "--cache-type-v", "q8_0"
+      ]
+    },
+    "blm-base": {
+      "name": "Qwen3.8-4B base Q4_K_M (pre-tune control)",
+      "file": "empero-ai/Qwen3.8-4B-Distill-GGUF/Qwen3.8-4B-Q4_K_M.gguf",
+      "context": 204800,
+      "vramMiB": 3600,
+      "args": [
+        "-ngl", "99",
+        "--reasoning", "off",
+        "--reasoning-budget", "0",
+        "--cache-type-k", "q8_0",
+        "--cache-type-v", "q8_0"
+      ]
     }
   }
 }
