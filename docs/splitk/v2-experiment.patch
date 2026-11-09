@@ -1,0 +1,113 @@
+diff --git a/common/CMakeLists.txt b/common/CMakeLists.txt
+index 7e6c797..423881c 100644
+--- a/common/CMakeLists.txt
++++ b/common/CMakeLists.txt
+@@ -126,6 +126,7 @@ set_target_properties(${TARGET} PROPERTIES
+ 
+ target_include_directories(${TARGET} PUBLIC . ../vendor)
+ if (GGML_CUDA)
++    find_package(CUDAToolkit)
+     # common.cpp includes <cuda_runtime.h> for the async checkpoint staging
+     set(_cuda_includes ${CMAKE_CUDA_TOOLKIT_INCLUDE_DIRECTORIES})
+     if (DEFINED ENV{CUDA_PATH})
+@@ -135,6 +136,7 @@ if (GGML_CUDA)
+         list(APPEND _cuda_includes "/usr/local/cuda/include")
+     endif()
+     target_include_directories(${TARGET} PRIVATE ${_cuda_includes})
++    target_link_libraries(${TARGET} PRIVATE CUDA::cudart)
+ endif()
+ target_compile_features   (${TARGET} PUBLIC cxx_std_17)
+ 
+diff --git a/ggml/src/ggml-cuda/CMakeLists.txt b/ggml/src/ggml-cuda/CMakeLists.txt
+index 664de3c..15b2e65 100644
+--- a/ggml/src/ggml-cuda/CMakeLists.txt
++++ b/ggml/src/ggml-cuda/CMakeLists.txt
+@@ -120,7 +120,9 @@ if (CUDAToolkit_FOUND)
+             template-instances/fattn-vec-instance-f16-f16.cu
+             template-instances/fattn-vec-instance-q4_0-q4_0.cu
+             template-instances/fattn-vec-instance-q8_0-q8_0.cu
+-            template-instances/fattn-vec-instance-bf16-bf16.cu)
++            template-instances/fattn-vec-instance-bf16-bf16.cu
++            template-instances/fattn-vec-instance-planar3-planar3.cu
++            template-instances/fattn-vec-instance-iso3-iso3.cu)
+     endif()
+ 
+     ggml_add_backend_library(ggml-cuda
+diff --git a/ggml/src/ggml-cuda/fattn.cu b/ggml/src/ggml-cuda/fattn.cu
+index a215e47..b34f465 100644
+--- a/ggml/src/ggml-cuda/fattn.cu
++++ b/ggml/src/ggml-cuda/fattn.cu
+@@ -7,6 +7,11 @@
+ #include "fattn-wmma-f16.cuh"
+ #include "cpy-planar-iso.cuh"
+ #include "fattn.cuh"
++#include "fattn-splitk.cuh"
++
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
+ 
+ template <int DKQ, int DV, int ncols2>
+ static void ggml_cuda_flash_attn_ext_mma_f16_switch_ncols1(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
+@@ -362,6 +367,24 @@ static best_fattn_kernel ggml_cuda_get_best_fattn_kernel(const int device, const
+     return BEST_FATTN_KERNEL_NONE;
+ #endif// FLASH_ATTN_AVAILABLE
+ 
++    const char * force = getenv("GGML_FATTN_FORCE");
++    if (force) {
++        static bool logged = false;
++        if (!logged) {
++            fprintf(stderr, "ggml_cuda_get_best_fattn_kernel: GGML_FATTN_FORCE=%s\n", force);
++            fflush(stderr);
++            logged = true;
++        }
++        if (strcmp(force, "tile") == 0) return BEST_FATTN_KERNEL_TILE;
++        if (strcmp(force, "vec")  == 0) return BEST_FATTN_KERNEL_VEC;
++#ifdef BEST_FATTN_KERNEL_MMA_F16BF16
++        if (strcmp(force, "mma")  == 0) return BEST_FATTN_KERNEL_MMA_F16BF16;
++#else
++        if (strcmp(force, "mma")  == 0) return BEST_FATTN_KERNEL_MMA_F16;
++#endif
++        if (strcmp(force, "none") == 0) return BEST_FATTN_KERNEL_NONE;
++    }
++
+     const ggml_tensor * KQV   = dst;
+     const ggml_tensor * Q     = dst->src[0];
+     const ggml_tensor * K     = dst->src[1];
+@@ -666,6 +689,16 @@ static void ggml_cuda_flash_attn_ext_mma_tbq4(ggml_backend_cuda_context & ctx, g
+ }
+ 
+ void ggml_cuda_flash_attn_ext(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
++    if (getenv("GGML_FATTN_SPLITK")) {
++        const ggml_tensor * Q = dst->src[0];
++        const ggml_tensor * K = dst->src[1];
++        const ggml_tensor * V = dst->src[2];
++        if (splitk_supported(Q, K, V, dst)) {
++            splitk_attn(ctx, dst);
++            return;
++        }
++    }
++
+     ggml_cuda_set_device(ctx.device);
+ 
+     // Initialize planar/iso rotation constants on first use.
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index b97b111..b5aa6e8 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -50,6 +50,7 @@ set_target_properties(llama PROPERTIES
+ target_include_directories(llama PRIVATE . ../ggml/src)
+ target_include_directories(llama PUBLIC ../include)
+ if (GGML_CUDA)
++    find_package(CUDAToolkit)
+     # llama-context.cpp includes <cuda_runtime.h> for the async checkpoint path
+     set(_cuda_includes ${CMAKE_CUDA_TOOLKIT_INCLUDE_DIRECTORIES})
+     if (DEFINED ENV{CUDA_PATH})
+@@ -59,6 +60,7 @@ if (GGML_CUDA)
+         list(APPEND _cuda_includes "/usr/local/cuda/include")
+     endif()
+     target_include_directories(llama PRIVATE ${_cuda_includes})
++    target_link_libraries(llama PRIVATE CUDA::cudart)
+ endif()
+ target_compile_features   (llama PRIVATE cxx_std_17) # don't bump
+ 
