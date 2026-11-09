@@ -25,3 +25,5 @@ CMakeCache.txt
 *.tmp
 *.bak
 *.out
+*.obj
+*.exp
