@@ -14,8 +14,6 @@
     "startTimeoutSeconds": 300,
     "commonArgs": [
       "-fa", "on",
-      "--cache-type-k", "q4_0",
-      "--cache-type-v", "q4_0",
       "-b", "2048",
       "-ub", "512",
       "-t", "8",
@@ -32,6 +30,8 @@
       "vramMiB": 9800,
       "args": [
         "-ngl", "99",
+        "--cache-type-k", "q4_0",
+        "--cache-type-v", "q4_0",
         "--reasoning", "on",
         "--reasoning-budget", "8192",
         "--reasoning-budget-message", "\n\nOK, I have enough to answer now.\n"
@@ -44,6 +44,8 @@
       "vramMiB": 10700,
       "args": [
         "-ngl", "42",
+        "--cache-type-k", "q4_0",
+        "--cache-type-v", "q4_0",
         "--reasoning", "on",
         "--reasoning-effort", "medium",
         "--reasoning-budget", "8192",
@@ -74,6 +76,46 @@
         "--reasoning-budget", "0",
         "--cache-type-k", "q8_0",
         "--cache-type-v", "q8_0"
+      ]
+    },
+    "blm-distilled": {
+      "name": "BLM Distilled Qwen3.8-4B Q4_K_M (reasoning on, 80k context)",
+      "file": "C:/Users/<you>/.local/share/opencode/worktree/66bbaa/blm-mcp-harness/out/distill-v1/blm-distilled-q4_k_m.gguf",
+      "context": 81920,
+      "vramMiB": 4700,
+      "args": [
+        "-ngl", "99",
+        "--cache-type-k", "q8_0",
+        "--cache-type-v", "q8_0",
+        "--reasoning", "on",
+        "--reasoning-budget", "2048"
+      ]
+    },
+    "blm-distilled-200k": {
+      "name": "BLM Distilled Qwen3.8-4B Q4_K_M (reasoning on, 200k context)",
+      "file": "C:/Users/<you>/.local/share/opencode/worktree/66bbaa/blm-mcp-harness/out/distill-v1/blm-distilled-q4_k_m.gguf",
+      "context": 204800,
+      "vramMiB": 7300,
+      "args": [
+        "-ngl", "99",
+        "--cache-type-k", "q8_0",
+        "--cache-type-v", "q8_0",
+        "--reasoning", "on",
+        "--reasoning-budget", "2048"
+      ]
+    },
+    "ornith-9b": {
+      "name": "Ornith-1.5-9B Uncensored Q4_K_M (reasoning on, vision, 120k context)",
+      "file": "C:/Users/<you>/Desktop/llmmodels/desk/models/ornith-9b/Ornith-1.5-9B-uncensored.Q4_K_M.gguf",
+      "context": 122880,
+      "vramMiB": 9000,
+      "args": [
+        "-ngl", "99",
+        "--cache-type-k", "q4_0",
+        "--cache-type-v", "q4_0",
+        "--reasoning", "on",
+        "--reasoning-budget", "32768",
+        "--mmproj", "C:/Users/<you>/Desktop/llmmodels/desk/models/ornith-9b/Ornith-1.5-9B-uncensored.mmproj-Q8_0.gguf"
       ]
     }
   }

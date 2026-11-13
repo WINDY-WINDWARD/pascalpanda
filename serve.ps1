@@ -15,11 +15,12 @@
     .\serve.ps1 -Action list     List profiles and check model files
     .\serve.ps1 -Action status   Proxy health plus served model ids
     .\serve.ps1 -Action stop     Stop the proxy and its child server
+    .\serve.ps1 -Action logs     Follow proxy and model logs in this window
     .\serve.ps1 -Action preload -Model blm-finetuned
 #>
 
 param(
-    [ValidateSet("start", "status", "stop", "list", "preload")]
+    [ValidateSet("start", "status", "stop", "list", "logs", "preload")]
     [string]$Action = "start",
     [string]$Model = "",
     [int]$Port = 8090
@@ -125,6 +126,51 @@ function Get-Models {
     }
 }
 
+function Follow-Logs {
+    Write-Host "Watching proxy and model logs. Ctrl+C stops watching; the proxy keeps running." -ForegroundColor Cyan
+    Write-Host "  proxy: $logDir\llama-proxy.out.log"
+    Write-Host "  model: $logDir\llama-server-<id>.log"
+    Write-Host ""
+    $offsets = @{}
+    $initialBytes = 8192
+    while ($true) {
+        $proxyOut = Join-Path $logDir "llama-proxy.out.log"
+        $proxyErr = Join-Path $logDir "llama-proxy.err.log"
+        $files = @()
+        if (Test-Path $proxyOut) { $files += $proxyOut }
+        if (Test-Path $proxyErr) { $files += $proxyErr }
+        $files += @(Get-ChildItem $logDir -Filter "llama-server-*.log" -File -ErrorAction SilentlyContinue |
+            Select-Object -ExpandProperty FullName)
+        foreach ($f in $files) {
+            $len = (Get-Item $f).Length
+            if (-not $offsets.ContainsKey($f)) {
+                $offsets[$f] = [Math]::Max(0, $len - $initialBytes)
+            } elseif ($len -lt $offsets[$f]) {
+                $offsets[$f] = 0
+            }
+            if ($len -gt $offsets[$f]) {
+                $stream = [System.IO.File]::Open($f, [System.IO.FileMode]::Open,
+                    [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+                try {
+                    $stream.Seek($offsets[$f], [System.IO.SeekOrigin]::Begin) | Out-Null
+                    $reader = New-Object System.IO.StreamReader($stream)
+                    $chunk = $reader.ReadToEnd()
+                    $reader.Dispose()
+                } finally {
+                    $stream.Dispose()
+                }
+                $offsets[$f] = $len
+                $name = [System.IO.Path]::GetFileNameWithoutExtension($f)
+                $tag = $name -replace '^llama-proxy\.out$', 'proxy' -replace '^llama-proxy\.err$', 'proxy-err' -replace '^llama-server-', 'model '
+                foreach ($line in ($chunk -split "`r?`n")) {
+                    if ($line.Trim().Length -gt 0) { Write-Host "[$tag] $line" }
+                }
+            }
+        }
+        Start-Sleep -Milliseconds 500
+    }
+}
+
 switch ($Action) {
     "list" {
         Get-Models | Format-Table -AutoSize
@@ -139,6 +185,9 @@ switch ($Action) {
         Write-Host "idle stop: $($h.idleSeconds) s  active requests: $($h.activeRequests)"
         Write-Host "models:"
         (Invoke-RestMethod -Uri $modelsUrl -TimeoutSec 3).data | ForEach-Object { Write-Host "  $($_.id)" }
+    }
+    "logs" {
+        Follow-Logs
     }
     "stop" {
         if (-not (Test-Proxy) -and -not (Test-Path $pidFile)) {

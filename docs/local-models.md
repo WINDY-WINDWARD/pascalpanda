@@ -15,6 +15,7 @@ OpenCode and the supervisor start independently. Any start order works.
 |---|---|---|---|---|
 | `local/gemma-4-12b` | `culturerevolt/gemma-4-12b-heretic-abliterated-GGUF/gemma-4-12b-heretic-Q4_K_M.gguf` | 204800 (200k) | 9750 MiB | on (budget 8192) |
 | `local/qwen3.8-27b` | `DavidAU/Qwen3.8-27B-TURBO-.../Qwen3.8-27B-TurboFCFusion-...-IQ2_M.gguf` | 131072 (128k) | 10774 MiB | medium (budget 8192) |
+| `local/ornith-9b` | `models/ornith-9b/Ornith-1.5-9B-uncensored.Q4_K_M.gguf` | 122880 (120k) | 9000 MiB | on (budget 32768, vision) |
 
 The system loads only one model at a time. The GPU has 11 GB of VRAM. A model
 swap is required to switch models. A request for a second model waits for active
@@ -62,9 +63,12 @@ Model-specific flags:
   and `--reasoning-budget-message "\n\nOK, I have enough to answer now.\n"`.
 - Qwen 27B uses `-ngl 42`, `-c 131072`, `--reasoning on`, `--reasoning-effort medium`,
   `--reasoning-budget 8192`, and `--reasoning-budget-message "\n\nI have thought enough. Stop reasoning and write the final answer now.\n"`.
+- Ornith 9B uses `-ngl 99`, `-c 122880`, `--reasoning on`, `--reasoning-budget 32768`,
+  and `--mmproj models/ornith-9b/Ornith-1.5-9B-uncensored.mmproj-Q8_0.gguf` for vision.
 
-The budget hand-off message is mandatory. If you omit the message, budgeted runs
-return empty content.
+The budget hand-off message is mandatory for Gemma and Qwen. If you omit the
+message, budgeted runs return empty content. Ornith uses a 32768 budget and
+finished the coding test below it.
 
 ## Configuration files
 
@@ -98,10 +102,13 @@ Hardware: GTX 1080 Ti (11 GB VRAM), Ryzen 7 2700 CPU, 24 GB RAM.
 | Qwen3.8-27B cold start to healthy | 13 s |
 | Qwen3.8-27B at 128k context (`-ngl 42`) | 10774 MiB peak VRAM, partial offload |
 | Qwen3.8-27B generation speed | ~151 tok/s prefill, 2.89 tok/s decode |
+| Ornith-1.5-9B at 120k context (`-c 122880`) | 8600 MiB peak VRAM, fully in GPU memory |
+| Ornith-1.5-9B generation speed | 200k depth 6.87 tok/s; live 120k agent 13.4 tok/s |
+| Ornith-1.5-9B coding test | Working MP4 and MP3 downloader, independent verifier exit 0 |
 | Model swap between models | under 25 s, one process at a time |
 | Idle stop | child exits, VRAM returns to baseline |
 
-Gemma-4-12B is the primary fast model. Qwen3.8-27B is the secondary deep reasoning model.
+Gemma-4-12B is the primary fast model. Qwen3.8-27B is the secondary deep reasoning model. Ornith-1.5-9B is the current coding model at 120k context.
 
 ## Troubleshooting
 
