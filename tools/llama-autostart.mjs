@@ -10,7 +10,9 @@
 
 import http from 'node:http'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
+import crypto from 'node:crypto'
 import { spawn, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
@@ -47,6 +49,16 @@ function loadConfig() {
     process.env.LLAMA_START_TIMEOUT_SECONDS || cfg.proxy?.startTimeoutSeconds || 240,
   )
   const exe = path.resolve(home, cfg.server.exe)
+  const bindHost = process.env.LLAMA_BIND_HOST || cfg.proxy?.bindHost || host
+  const keyFile = path.resolve(
+    process.env.LLAMA_KEY_FILE || cfg.proxy?.keyFile || path.join(scriptDir, 'llama.key'),
+  )
+  let apiKey = null
+  try {
+    apiKey = fs.readFileSync(keyFile, 'utf8').trim() || null
+  } catch {
+    apiKey = null
+  }
   const defaultModel = cfg.defaultModel || Object.keys(cfg.models || {})[0]
   const models = {}
   for (const [id, entry] of Object.entries(cfg.models || {})) {
@@ -60,6 +72,9 @@ function loadConfig() {
     cfg,
     home,
     host,
+    bindHost,
+    keyFile,
+    apiKey,
     proxyPort,
     serverPort,
     idleMs: idleSeconds * 1000,
@@ -94,14 +109,30 @@ function checkPaths() {
 
 if (process.argv.includes('--check')) {
   console.log(`home: ${config.home}`)
-  console.log(`proxy: ${config.host}:${config.proxyPort}`)
+  console.log(`proxy: ${config.bindHost}:${config.proxyPort} (openai target ${config.host}:${config.proxyPort})`)
   console.log(`server: ${config.host}:${config.serverPort}`)
+  console.log(`key: ${config.apiKey ? `loaded from ${config.keyFile}` : 'MISSING, remote calls will be refused'}`)
   console.log(`idle: ${config.idleMs / 1000}s`)
   const ok = checkPaths()
   process.exit(ok ? 0 : 1)
 }
 
 fs.mkdirSync(logsDir, { recursive: true })
+
+function ensureApiKey() {
+  if (config.apiKey) return
+  try {
+    fs.mkdirSync(path.dirname(config.keyFile), { recursive: true })
+    const generated = crypto.randomBytes(32).toString('base64url')
+    fs.writeFileSync(config.keyFile, `${generated}\n`, { encoding: 'utf8', mode: 0o600 })
+    config.apiKey = generated
+    log(`generated API key at ${config.keyFile}`)
+  } catch (error) {
+    log(`cannot create API key: ${error.message}`)
+  }
+}
+
+ensureApiKey()
 
 // ---------------------------------------------------------------------------
 // State
@@ -114,6 +145,8 @@ let activeRequests = 0
 let lastActivity = Date.now()
 let shuttingDown = false
 let swapChain = Promise.resolve()
+const startedAt = Date.now()
+let loadedAt = null
 
 function writePidFile() {
   const payload = {
@@ -206,6 +239,157 @@ async function waitForVramRelease(timeoutMs = 60000) {
     await sleep(1000)
   }
   log('warning: VRAM did not drop before the timeout, continuing')
+}
+
+function gpuSample() {
+  return new Promise((resolve) => {
+    let done = false
+    const finish = (value) => {
+      if (!done) {
+        done = true
+        resolve(value)
+      }
+    }
+    try {
+      const proc = spawn(
+        'nvidia-smi',
+        ['--query-gpu=memory.used,memory.total,utilization.gpu,temperature.gpu', '--format=csv,noheader,nounits'],
+        { windowsHide: true },
+      )
+      let out = ''
+      proc.stdout.on('data', (chunk) => {
+        out += chunk.toString()
+      })
+      proc.on('error', () => finish(null))
+      proc.on('close', () => {
+        const first = (out.split(/\r?\n/)[0] || '').split(',')
+        const nums = first.map((part) => Number.parseFloat(part.trim()))
+        if (nums.length < 4 || nums.some((n) => !Number.isFinite(n))) {
+          finish(null)
+          return
+        }
+        finish({ usedMiB: nums[0], totalMiB: nums[1], utilPct: nums[2], tempC: nums[3] })
+      })
+      setTimeout(() => {
+        try {
+          proc.kill()
+        } catch {
+          // ignore
+        }
+        finish(null)
+      }, 4000)
+    } catch {
+      finish(null)
+    }
+  })
+}
+
+// ---------------------------------------------------------------------------
+// llama-server metrics
+// ---------------------------------------------------------------------------
+
+async function fetchMetrics() {
+  if (!child || state !== 'ready') return null
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 2000)
+  try {
+    const response = await fetch(`http://${config.host}:${config.serverPort}/metrics`, {
+      signal: controller.signal,
+    })
+    if (!response.ok) return null
+    const text = await response.text()
+    const values = {}
+    for (const line of text.split(/\r?\n/)) {
+      if (!line || line.startsWith('#')) continue
+      const space = line.lastIndexOf(' ')
+      if (space < 0) continue
+      const value = Number(line.slice(space + 1))
+      if (Number.isFinite(value)) values[line.slice(0, space).trim()] = value
+    }
+    return values
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+function deriveMetrics(raw, model) {
+  if (!raw) return null
+  const prompt = raw['llamacpp:prompt_tokens_total'] ?? 0
+  const cached = raw['llamacpp:prompt_tokens_cached_total'] ?? 0
+  const drafted = raw['llamacpp:spec_decode_num_draft_tokens_total'] ?? 0
+  const accepted = raw['llamacpp:spec_decode_num_accepted_tokens_total'] ?? 0
+  const promptBase = prompt + cached
+  const maxSequence = raw['llamacpp:n_tokens_max'] ?? 0
+  const window = model?.context ?? null
+  return {
+    prefillTps: raw['llamacpp:prompt_tokens_seconds'] ?? 0,
+    decodeTps: raw['llamacpp:predicted_tokens_seconds'] ?? 0,
+    promptTokens: prompt,
+    cachedTokens: cached,
+    generatedTokens: raw['llamacpp:tokens_predicted_total'] ?? 0,
+    maxSequence,
+    cacheHitPct: promptBase > 0 ? (100 * cached) / promptBase : null,
+    mtpDrafted: drafted,
+    mtpAccepted: accepted,
+    mtpAcceptPct: drafted > 0 ? (100 * accepted) / drafted : null,
+    contextWindow: window,
+    contextUsedPct: window && maxSequence > 0 ? (100 * maxSequence) / window : null,
+    requestsProcessing: raw['llamacpp:requests_processing'] ?? 0,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Access control
+// ---------------------------------------------------------------------------
+
+function isLoopback(req) {
+  const address = req.socket?.remoteAddress || ''
+  return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1'
+}
+
+function safeEqual(a, b) {
+  const left = Buffer.from(String(a))
+  const right = Buffer.from(String(b))
+  if (left.length !== right.length) return false
+  return crypto.timingSafeEqual(left, right)
+}
+
+function requireKey(req) {
+  if (!config.apiKey) throw new HttpError(503, 'proxy has no API key configured')
+  const header = req.headers.authorization || ''
+  const match = /^Bearer\s+(.+)$/i.exec(header)
+  const provided = match ? match[1].trim() : ''
+  if (!provided || !safeEqual(provided, config.apiKey)) {
+    throw new HttpError(401, 'missing or invalid API key')
+  }
+}
+
+function scoreAddress(address) {
+  if (address.startsWith('169.254.')) return -1
+  if (address.startsWith('192.168.56.')) return -1
+  if (address.startsWith('192.168.')) return 3
+  if (address.startsWith('10.')) return 2
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(address)) return 1
+  return 0
+}
+
+const lanAddresses = (() => {
+  const found = []
+  for (const entries of Object.values(os.networkInterfaces())) {
+    for (const entry of entries || []) {
+      if (entry.family !== 'IPv4' || entry.internal) continue
+      if (scoreAddress(entry.address) < 0) continue
+      if (!found.includes(entry.address)) found.push(entry.address)
+    }
+  }
+  found.sort((a, b) => scoreAddress(b) - scoreAddress(a))
+  return found.length > 0 ? found : ['127.0.0.1']
+})()
+
+function lanAddress() {
+  return lanAddresses[0]
 }
 
 // ---------------------------------------------------------------------------
@@ -310,6 +494,7 @@ async function startModel(id) {
     if (await healthOk()) {
       currentId = id
       state = 'ready'
+      loadedAt = Date.now()
       lastActivity = Date.now()
       writePidFile()
       log(`model ready: ${id}`)
@@ -351,6 +536,7 @@ async function stopChild(reason) {
   }
   if (child === running) child = null
   currentId = null
+  loadedAt = null
   state = 'idle'
   await waitForVramRelease()
   writePidFile()
@@ -361,13 +547,13 @@ async function waitForNoActiveRequests(timeoutMs = 10 * 60 * 1000) {
   while (activeRequests > 0 && Date.now() < deadline) {
     await sleep(250)
   }
-  if (activeRequests > 0) throw new HttpError(503, 'timed out waiting for the active request to finish')
+  if (activeRequests > 0) throw new HttpError(409, 'another request is still running')
 }
 
-function ensureModel(id) {
+function ensureModel(id, force = false, waitMs = 10 * 60 * 1000) {
   const run = swapChain.then(async () => {
     if (currentId === id && child && child.exitCode === null) return
-    await waitForNoActiveRequests()
+    if (!force) await waitForNoActiveRequests(waitMs)
     if (currentId !== null) await stopChild('model swap')
     await startModel(id)
   })
@@ -398,7 +584,7 @@ function readBody(req, limit = 256 * 1024 * 1024) {
 }
 
 function resolveModelId(raw) {
-  if (!raw) return config.defaultModel
+  if (!raw) return currentId || config.defaultModel
   const id = String(raw).replace(/^local\//, '')
   return config.models[id] ? id : null
 }
@@ -463,8 +649,93 @@ function proxyRequest(req, res, body, targetModel) {
 async function route(req, res) {
   const url = new URL(req.url, `http://${config.host}:${config.proxyPort}`)
   const pathname = url.pathname
+  const remote = !isLoopback(req)
+
+  if (pathname.startsWith('/control/')) {
+    if (remote) throw new HttpError(403, 'control routes are available on this machine only')
+
+    if (req.method === 'GET' && pathname === '/control/state') {
+      const model = currentId ? config.models[currentId] : null
+      const [gpu, rawMetrics] = await Promise.all([gpuSample(), fetchMetrics()])
+      sendJson(res, 200, {
+        state,
+        model: currentId,
+        modelName: model?.name ?? null,
+        context: model?.context ?? null,
+        childPid: child ? child.pid : null,
+        uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
+        modelUptimeSeconds: loadedAt ? Math.round((Date.now() - loadedAt) / 1000) : 0,
+        activeRequests,
+        idleSeconds: Math.round(config.idleMs / 1000),
+        idleLeftSeconds: child
+          ? Math.max(0, Math.round((config.idleMs - (Date.now() - lastActivity)) / 1000))
+          : null,
+        gpu,
+        metrics: deriveMetrics(rawMetrics, model),
+        apiKeyPresent: Boolean(config.apiKey),
+        lanUrl: `http://${lanAddress()}:${config.proxyPort}/v1`,
+        lanUrls: lanAddresses.map((address) => `http://${address}:${config.proxyPort}/v1`),
+        profiles: Object.values(config.models).map((entry) => ({
+          id: entry.id,
+          name: entry.name ?? entry.id,
+          context: entry.context ?? null,
+          vramMiB: entry.vramMiB ?? null,
+          present: fs.existsSync(entry.path),
+        })),
+      })
+      return
+    }
+
+    if (req.method === 'POST' && pathname === '/control/load') {
+      const raw = await readBody(req)
+      let requested = config.defaultModel
+      if (raw.length > 0) {
+        const parsed = JSON.parse(raw.toString('utf8'))
+        requested = parsed.model ?? requested
+      }
+      const id = resolveModelId(requested)
+      if (!id) throw new HttpError(400, `unknown model '${requested}'`)
+      const force = url.searchParams.get('force') === '1'
+      await ensureModel(id, force, 15000)
+      sendJson(res, 200, { ok: true, model: id })
+      return
+    }
+
+    if (req.method === 'POST' && pathname === '/control/unload') {
+      const force = url.searchParams.get('force') === '1'
+      if (activeRequests > 0 && !force) {
+        throw new HttpError(409, `${activeRequests} request(s) in flight, pass force=1 to stop anyway`)
+      }
+      await stopChild('control unload')
+      sendJson(res, 200, { ok: true })
+      return
+    }
+
+    if (req.method === 'GET' && pathname === '/control/log') {
+      const lines = Number(url.searchParams.get('lines')) || 200
+      const logPath = currentId ? path.join(logsDir, `llama-server-${currentId}.log`) : null
+      sendJson(res, 200, {
+        model: currentId,
+        text: logPath ? tail(logPath, Math.min(lines, 2000)) : '',
+      })
+      return
+    }
+
+    if (req.method === 'GET' && pathname === '/control/gpu') {
+      sendJson(res, 200, { gpu: await gpuSample() })
+      return
+    }
+
+    if (req.method === 'GET' && pathname === '/control/key') {
+      sendJson(res, 200, { key: config.apiKey, file: config.keyFile })
+      return
+    }
+
+    throw new HttpError(404, `unknown control route '${pathname}'`)
+  }
 
   if (req.method === 'GET' && (pathname === '/health' || pathname === '/v1/health')) {
+    if (remote) throw new HttpError(403, 'health is available on this machine only')
     sendJson(res, 200, {
       status: 'ok',
       proxy: true,
@@ -479,6 +750,7 @@ async function route(req, res) {
   }
 
   if (req.method === 'GET' && (pathname === '/v1/models' || pathname === '/models')) {
+    if (remote) requireKey(req)
     const data = Object.values(config.models).map((model) => ({
       id: model.id,
       object: 'model',
@@ -490,6 +762,7 @@ async function route(req, res) {
   }
 
   if (req.method === 'POST' && pathname === '/shutdown') {
+    if (remote) throw new HttpError(403, 'shutdown is available on this machine only')
     sendJson(res, 202, { status: 'stopping' })
     setTimeout(() => {
       void shutdown(0)
@@ -498,6 +771,7 @@ async function route(req, res) {
   }
 
   const body = ['GET', 'HEAD'].includes(req.method) ? Buffer.alloc(0) : await readBody(req)
+  if (remote) requireKey(req)
   let requested = null
   if (body.length > 0) {
     try {
@@ -578,10 +852,12 @@ server.on('error', (error) => {
   process.exit(1)
 })
 
-server.listen(config.proxyPort, config.host, async () => {
+server.listen(config.proxyPort, config.bindHost, async () => {
   await clearOrphan()
   writePidFile()
-  log(`proxy listening on http://${config.host}:${config.proxyPort}`)
+  log(`proxy listening on http://${config.bindHost}:${config.proxyPort}`)
+  log(`openai endpoint for other devices: http://${lanAddress()}:${config.proxyPort}/v1`)
+  log(`remote auth: ${config.apiKey ? `bearer key from ${config.keyFile}` : 'DISABLED, no key file'}`)
   log(`llama-server target: ${config.exe} on ${config.host}:${config.serverPort}`)
   log(`idle stop: ${config.idleMs / 1000}s`)
 
