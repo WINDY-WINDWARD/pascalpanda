@@ -13,6 +13,15 @@ import pystray
 from PIL import Image, ImageDraw
 
 from .control import startup_enabled
+from .draw import LOGO_FILE
+
+
+def logo_image(size: int = 64) -> Image.Image:
+    try:
+        image = Image.open(LOGO_FILE).convert("RGBA")
+        return image.resize((size, size), Image.LANCZOS)
+    except Exception:
+        return lamp_image(size)
 
 
 def lamp_image(size: int = 64, colour: str = "#E8A33D") -> Image.Image:
@@ -45,7 +54,7 @@ class Tray:
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Quit", self._quit),
         )
-        self.icon = pystray.Icon("llama-panel", lamp_image(), "llama panel", menu)
+        self.icon = pystray.Icon("llama-panel", logo_image(64), "llama panel", menu)
         threading.Thread(target=self.icon.run, daemon=True).start()
 
     def _models_menu(self):

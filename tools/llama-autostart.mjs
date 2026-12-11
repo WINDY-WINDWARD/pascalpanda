@@ -147,6 +147,7 @@ let shuttingDown = false
 let swapChain = Promise.resolve()
 const startedAt = Date.now()
 let loadedAt = null
+const lastThroughput = { prefill: 0, decode: 0, at: 0 }
 
 function writePidFile() {
   const payload = {
@@ -323,9 +324,22 @@ function deriveMetrics(raw, model) {
   const promptBase = prompt + cached
   const maxSequence = raw['llamacpp:n_tokens_max'] ?? 0
   const window = model?.context ?? null
+  const prefillTps = raw['llamacpp:prompt_tokens_seconds'] ?? 0
+  const decodeTps = raw['llamacpp:predicted_tokens_seconds'] ?? 0
+  if (prefillTps > 0) {
+    lastThroughput.prefill = prefillTps
+    lastThroughput.at = Date.now()
+  }
+  if (decodeTps > 0) {
+    lastThroughput.decode = decodeTps
+    lastThroughput.at = Date.now()
+  }
   return {
-    prefillTps: raw['llamacpp:prompt_tokens_seconds'] ?? 0,
-    decodeTps: raw['llamacpp:predicted_tokens_seconds'] ?? 0,
+    prefillTps,
+    decodeTps,
+    prefillTpsLast: lastThroughput.prefill,
+    decodeTpsLast: lastThroughput.decode,
+    throughputAgeSeconds: lastThroughput.at ? Math.round((Date.now() - lastThroughput.at) / 1000) : null,
     promptTokens: prompt,
     cachedTokens: cached,
     generatedTokens: raw['llamacpp:tokens_predicted_total'] ?? 0,

@@ -63,11 +63,17 @@ External devices use only the OpenAI-compatible endpoint with a key.
 ### Step 4 — tray and polish
 - [x] `panel/tray.py` — pystray icon and the thread-safe queue
 - [x] Close hides to tray, Quit exits fully
-- [ ] Single-instance lock
+- [x] Single-instance lock
 - [x] Confirm before unloading a model with requests in flight
-- [ ] Proxy crash recovery banner
-- [ ] Firewall banner when the LAN bind is blocked
-- [ ] Verify: close, restore, quit, restart
+- [x] Proxy crash recovery banner (the panel restarts it within one poll)
+- [ ] Firewall banner when the LAN bind is blocked (Windows shows its own dialog)
+- [x] Verify: close, restore, quit, restart (close hides, restore works, proxy restarts in 2 s)
+
+### Verified limitations
+
+- The tray icon itself cannot be captured by a screenshot test. pystray starts
+  without an error and the menu actions post to the panel queue.
+- `pystray` runs its own message loop, so it is loaded after the window exists.
 
 ### Step 5 — handoff
 - [x] `panel/run.cmd` launcher with `pythonw`
@@ -87,6 +93,9 @@ External devices use only the OpenAI-compatible endpoint with a key.
 | LAN `/control/state` | 403 |
 | Panel window renders | pass, reviewed by screenshot |
 | Log panel fills from `/control/log` | pass |
+| Live decode shows after a chat | 17.5 tok/s, prefill 39.5, MTP 42/71 |
+| Throughput survives an idle gap | pass, shown muted as the last value |
+| A request without `model` keeps the loaded model | fixed, no surprise swap |
 
 ## Metric map
 
@@ -108,8 +117,13 @@ configured window.
 This build has no KV-cache metric. Context used comes from `n_tokens_max` and
 is labelled that way.
 
-## Design tokens
+## Icon
 
+`panel/assets/panda.png` is the Twemoji panda (U+1F43C), CC-BY 4.0. It is the
+window icon, the tray icon and the mark beside the title. Attribution is in
+`panel/assets/ATTRIBUTION.md`.
+
+## Design tokens
 | Token | Value |
 |---|---|
 | Surface | `#17181A` |

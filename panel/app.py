@@ -50,10 +50,12 @@ class Panel:
         self._last_render = 0.0
         self._dirty = True
         self._log_cache = ""
+        self.logo_image = None
         self.tray = None
 
         self._build_window()
         self._build_widgets()
+        self._apply_icon()
         self.root.after(120, self._drain)
         self.root.after(200, self._kick_poll)
         self.root.protocol("WM_DELETE_WINDOW", self.hide_to_tray)
@@ -66,6 +68,13 @@ class Panel:
         height = int(760 * self.scale)
         self.root.geometry(f"{width}x{height}")
         self.root.minsize(int(560 * self.scale), int(560 * self.scale))
+
+    def _apply_icon(self) -> None:
+        try:
+            self.logo_image = self.assets.logo(max(32, int(64 * self.scale)))
+            self.root.iconphoto(True, self.logo_image)
+        except Exception:
+            self.logo_image = None
 
     def _build_widgets(self) -> None:
         self.head = tk.Canvas(
@@ -106,7 +115,7 @@ class Panel:
             relief="flat",
             bd=0,
             font=self.type.log,
-            wrap="char",
+            wrap="none",
             padx=int(10 * self.scale),
             pady=int(8 * self.scale),
             state="disabled",
@@ -204,7 +213,12 @@ class Panel:
         self._dirty = True
 
     def _set_log(self, text: str) -> None:
-        if not text or text == self._log_cache:
+        if not text:
+            text = (
+                "No model loaded.\nPick one above and press Load. "
+                "The first load reads the weights from disk, so give it a minute."
+            )
+        if text == self._log_cache:
             return
         self._log_cache = text
         self.log.configure(state="normal")
@@ -251,8 +265,17 @@ class Panel:
         s = self.scale
 
         # Title
+        logo_size = int(23 * s)
+        canvas.create_image(
+            pad, int(26 * s), image=self.assets.logo(logo_size), anchor="w"
+        )
         canvas.create_text(
-            pad, int(26 * s), text="llama panel", anchor="w", fill=theme.TEXT, font=self.type.title
+            pad + logo_size + int(9 * s),
+            int(26 * s),
+            text="llama panel",
+            anchor="w",
+            fill=theme.TEXT,
+            font=self.type.title,
         )
         state_name = self.state.get("state") or ("offline" if self.proxy_error else "idle")
         lamp_colour = {
@@ -287,17 +310,24 @@ class Panel:
         metrics = self.state.get("metrics") or {}
         readout_y = int(64 * s)
         columns = [
-            ("decode", metrics.get("decodeTps"), "tok/s"),
-            ("prefill", metrics.get("prefillTps"), "tok/s"),
-            ("cache hit", metrics.get("cacheHitPct"), "%"),
+            ("decode", metrics.get("decodeTps"), metrics.get("decodeTpsLast"), "tok/s"),
+            ("prefill", metrics.get("prefillTps"), metrics.get("prefillTpsLast"), "tok/s"),
+            ("cache hit", metrics.get("cacheHitPct"), None, "%"),
         ]
         column_width = max(int(150 * s), int((width - pad * 2) / 3) - int(10 * s))
-        for index, (label, value, unit) in enumerate(columns):
+        for index, (label, value, fallback, unit) in enumerate(columns):
             x = pad + index * column_width
             canvas.create_text(x, readout_y, text=label, anchor="nw", fill=theme.DIM, font=self.type.readout_label)
-            text = format_number(value)
+            live = bool(value) or (label == "cache hit" and value is not None)
+            shown = value if live else (fallback or None)
+            text = format_number(shown)
             canvas.create_text(
-                x, readout_y + int(16 * s), text=text, anchor="nw", fill=theme.TEXT, font=self.type.readout
+                x,
+                readout_y + int(16 * s),
+                text=text,
+                anchor="nw",
+                fill=theme.TEXT if live else theme.DIM,
+                font=self.type.readout,
             )
             if text:
                 offset = self._text_width(canvas, text, self.type.readout)

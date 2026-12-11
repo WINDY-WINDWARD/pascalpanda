@@ -7,22 +7,38 @@ keeps the cache to a few hundred kilobytes.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PIL import Image, ImageDraw, ImageTk
 
 SS = 4
 CACHE_LIMIT = 400
+ASSET_DIR = Path(__file__).resolve().parent / "assets"
+LOGO_FILE = ASSET_DIR / "panda.png"
 
 
 class Assets:
     def __init__(self, master):
         self.master = master
         self._cache: dict[tuple, ImageTk.PhotoImage] = {}
+        self._logo_source: Image.Image | None = None
 
     def _store(self, key, photo):
         if len(self._cache) > CACHE_LIMIT:
             self._cache.clear()
         self._cache[key] = photo
         return photo
+
+    def logo(self, size):
+        size = max(8, int(size))
+        key = ("logo", size)
+        cached = self._cache.get(key)
+        if cached is not None:
+            return cached
+        if self._logo_source is None:
+            self._logo_source = Image.open(LOGO_FILE).convert("RGBA")
+        image = self._logo_source.resize((size, size), Image.LANCZOS)
+        return self._store(key, ImageTk.PhotoImage(image, master=self.master))
 
     def rounded(self, w, h, radius, fill=None, outline=None, width=1):
         w = max(1, int(round(w)))

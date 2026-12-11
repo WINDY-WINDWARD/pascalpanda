@@ -2,13 +2,33 @@
 
 from __future__ import annotations
 
+import ctypes
 import sys
 import traceback
 
-from .app import Panel
+WINDOW_TITLE = "llama panel"
+
+
+def focus_existing() -> bool:
+    """Bring an already running panel forward. Returns True when one exists."""
+    try:
+        user32 = ctypes.windll.user32
+        handle = user32.FindWindowW(None, WINDOW_TITLE)
+        if not handle:
+            return False
+        user32.ShowWindow(handle, 9)
+        user32.SetForegroundWindow(handle)
+        return True
+    except Exception:
+        return False
 
 
 def main() -> int:
+    if focus_existing():
+        return 0
+
+    from .app import Panel
+
     try:
         panel = Panel()
     except Exception:
