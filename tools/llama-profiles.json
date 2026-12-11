@@ -3,23 +3,27 @@
   "home": "C:/Users/<you>/Desktop/llmmodels/desk",
   "defaultModel": "gemma-4-12b",
   "server": {
-    "exe": "bin/llama-b11981/llama-server.exe",
+    "exe": "bin/llama-b13019-mix/llama-server.exe",
     "host": "127.0.0.1",
     "port": 8081
   },
   "proxy": {
     "host": "127.0.0.1",
+    "bindHost": "0.0.0.0",
     "port": 8090,
     "idleSeconds": 900,
     "startTimeoutSeconds": 300,
+    "keyFile": "C:/Users/<you>/.config/llama-panel/llama.key",
     "commonArgs": [
       "-fa", "on",
+      "-fit", "off",
       "-b", "2048",
       "-ub", "512",
       "-t", "8",
       "-tb", "8",
       "--parallel", "1",
-      "--jinja"
+      "--jinja",
+      "--metrics"
     ]
   },
   "models": {
@@ -35,6 +39,44 @@
         "--reasoning", "on",
         "--reasoning-budget", "8192",
         "--reasoning-budget-message", "\n\nOK, I have enough to answer now.\n"
+      ]
+    },
+    "qwen4-35b": {
+      "name": "Qwen4 35B A3B IQ2_XXS (GPU-all expert cache, 200k)",
+      "file": "models/qwen4-35b/UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf",
+      "context": 204800,
+      "vramMiB": 10108,
+      "args": [
+        "-ngl", "99",
+        "-ub", "128",
+        "--cache-type-k", "q4_0",
+        "--cache-type-v", "q4_0",
+        "-lm", "mmap",
+        "-lzm", "on",
+        "-ot", "per_layer_token_embd=CPU",
+        "-cmoe",
+        "--moe-cache-mib", "5000",
+        "--moe-cache-cpu-share", "0",
+        "--spec-type", "draft-mtp",
+        "--spec-draft-n-max", "2"
+      ]
+    },
+    "qwen4-35b-quality": {
+      "name": "Qwen4 35B A3B IQ3_XXS (expert layers split, 200k)",
+      "file": "models/qwen4-35b/UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf",
+      "context": 204800,
+      "vramMiB": 10803,
+      "args": [
+        "-ngl", "99",
+        "-ub", "128",
+        "--cache-type-k", "q4_0",
+        "--cache-type-v", "q4_0",
+        "-lm", "mmap",
+        "-lzm", "on",
+        "-ot", "per_layer_token_embd=CPU",
+        "-ncmoe", "28",
+        "--spec-type", "draft-mtp",
+        "--spec-draft-n-max", "2"
       ]
     },
     "qwen3.8-27b": {
