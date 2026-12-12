@@ -116,6 +116,16 @@ class ProxyClient:
 
     # -- supervision -----------------------------------------------------
 
+    def port_owner(self) -> str | None:
+        """'proxy', 'foreign', or None when nothing answers on the port."""
+        try:
+            payload = self._request("/health", timeout=1.5)
+        except urllib.error.HTTPError:
+            return "foreign"
+        except Exception:
+            return None
+        return "proxy" if payload.get("proxy") is True else "foreign"
+
     def start(self) -> Result:
         with self._start_lock:
             return self._start_locked()
@@ -123,6 +133,12 @@ class ProxyClient:
     def _start_locked(self) -> Result:
         if self.healthy():
             return Result(True, {"already": True})
+        owner = self.port_owner()
+        if owner == "foreign":
+            return Result(
+                False,
+                error="port 8090 is used by another program. Close it, then press Start proxy.",
+            )
         node = shutil.which("node")
         if not node:
             return Result(False, error="node was not found on PATH")

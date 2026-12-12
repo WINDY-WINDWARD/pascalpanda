@@ -875,6 +875,25 @@ server.listen(config.proxyPort, config.bindHost, async () => {
   log(`llama-server target: ${config.exe} on ${config.host}:${config.serverPort}`)
   log(`idle stop: ${config.idleMs / 1000}s`)
 
+  // A program already bound to 127.0.0.1:port wins over this wildcard bind on
+  // Windows, so every loopback caller would reach that program instead. Verify
+  // that loopback answers with our own pid.
+  try {
+    const probe = await fetch(`http://${config.host}:${config.proxyPort}/health`, {
+      signal: AbortSignal.timeout(3000),
+    })
+    const body = await probe.json().catch(() => null)
+    if (!body || body.proxyPid !== process.pid) {
+      log(`FATAL: ${config.host}:${config.proxyPort} is answered by another program`)
+      log(`FATAL: its proxyPid is ${body?.proxyPid ?? 'unknown'}, this process is ${process.pid}`)
+      log('FATAL: stop that program, then start the proxy again')
+      process.exit(1)
+    }
+    log('loopback check: this process answers on 127.0.0.1')
+  } catch (error) {
+    log(`loopback check failed: ${error.message}`)
+  }
+
   setInterval(() => {
     if (shuttingDown || activeRequests > 0 || !child) return
     if (state === 'loading' || state === 'stopping') return
