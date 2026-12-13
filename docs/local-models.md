@@ -110,6 +110,64 @@ Hardware: GTX 1080 Ti (11 GB VRAM), Ryzen 7 2700 CPU, 24 GB RAM.
 
 Gemma-4-12B is the primary fast model. Qwen3.8-27B is the secondary deep reasoning model. Ornith-1.5-9B is the current coding model at 120k context.
 
+## Qwen4-35B-A3B (evaluation)
+
+Qwen4 needs the `bin/llama-b13019-mix` runtime. The `bin/llama-b11981` runtime
+does not load Qwen4. Keep the engram file on the C: SSD.
+
+Files: `models/qwen4-35b/<quant>/Qwen4-35B-A3B-...-00001-of-00002.gguf`. The
+`-00002-of-00002.gguf` file is the shared 11.5GB engram. The three quant
+folders share it by hardlink.
+
+Required flags: `-lm mmap -lzm on -ot per_layer_token_embd=CPU`.
+
+### Heretic build (uncensored)
+
+`qwen4-heretic` is `OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF`,
+quantised as `GSQ-RCO-IQ3_XXS`. The base weights are abliterated, so the model
+refuses less and adds no new persona.
+
+Source pinned to commit `a31d2884817f3a887bf3df014d9ac4106a287b18`.
+Weights shard 1 sha256: `f2fdd94c127873cd47c515b8b8308128ded47bd54f48775e4516400815996891`.
+
+The engram is byte-identical to the base Qwen4 engram, so the Heretic folder
+hardlinks the existing `...-00002-of-00002.gguf` file. One engram serves every
+quant of both models.
+
+| Field | Value |
+|---|---|
+| Folder | `models/qwen4-heretic/IQ3_XXS/` |
+| Profile | `qwen4-heretic` |
+| Config | `-ncmoe 25`, otherwise the same flags as `qwen4-35b-quality` |
+| State | `-ncmoe 25` is scaled from the IQ3 run and is **not measured yet** |
+
+Integrity: the downloaded shard matches the publisher's LFS sha256 exactly, so
+no bytes were appended. Architecture matches the base model: `qwen4exp`,
+41 layers, 256 experts. The embedded chat template differs from the base model
+by one hunk of 17 lines, all of it reasoning-tag placement. No injected text.
+
+| Quant | Config | 200k prefill tok/s | 200k decode tok/s | Peak VRAM |
+|:---|:---|---:|---:|---:|
+| UD-IQ2_XXS | `-ncmoe 20` | 103.8 | 13.6 | 10622 MiB |
+| UD-IQ3_XXS | `-ncmoe 28` | 78.4 | 11.1 | 10803 MiB |
+| UD-IQ4_XS | `-ncmoe 30` | 65.3 | 10.8 | 10430 MiB |
+| UD-IQ2_XXS | `-cmoe --moe-cache-mib 5600 --moe-cache-cpu-share 0` | 126.1 | 16.8 | 10108 MiB |
+
+Test conditions: 199,982 prompt tokens, 64 generated tokens, MTP depth 2, KV
+cache q4_0. IQ3 and IQ4 leave less than 1GB of free RAM. Close other
+applications first.
+
+The GPU-all row is the fastest measured config. All expert math runs on the
+GPU. The host copy of the experts stays in RAM, and the card holds the hottest
+5600 MiB of them. It gives 21.5% more prefill and 23.8% more decode than
+`-ncmoe 20`, with 4.41 GiB of free RAM.
+
+Use `serve-qwen4-gpu.ps1` to start this profile. Set 5000 MiB for daily work,
+because 5600 MiB leaves only 1090 MiB of VRAM free.
+
+`--moe-cache-mib auto` does not select a size. It needs `--fit on`, and the Qwen4
+profile uses `-fit off`. Always give an explicit MiB value.
+
 ## Troubleshooting
 
 | Symptom | Cause | Solution |

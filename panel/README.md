@@ -1,4 +1,4 @@
-# Model panel
+# PascalPanda panel
 
 A small Tkinter window for the local llama.cpp proxy. It shows what is loaded,
 swaps models, stops the server, and reports live speed and memory.

@@ -6,7 +6,7 @@ import ctypes
 import sys
 import traceback
 
-WINDOW_TITLE = "llama panel"
+WINDOW_TITLE = "PascalPanda"
 
 
 def focus_existing() -> bool:

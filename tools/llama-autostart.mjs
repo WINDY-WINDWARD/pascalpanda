@@ -66,6 +66,7 @@ function loadConfig() {
       ...entry,
       id,
       path: path.resolve(home, entry.file),
+      exe: entry.exe ? path.resolve(home, entry.exe) : exe,
     }
   }
   return {
@@ -103,6 +104,9 @@ function checkPaths() {
   say('llama-server', config.exe, fs.existsSync(config.exe))
   for (const model of Object.values(config.models)) {
     say(`model ${model.id}`, model.path, fs.existsSync(model.path))
+    if (model.exe && model.exe !== config.exe) {
+      say(`  runtime ${model.id}`, model.exe, fs.existsSync(model.exe))
+    }
   }
   return ok
 }
@@ -462,7 +466,8 @@ async function startModel(id) {
   const model = config.models[id]
   if (!model) throw new HttpError(400, `unknown model '${id}'`)
   if (!fs.existsSync(model.path)) throw new HttpError(500, `model file missing: ${model.path}`)
-  if (!fs.existsSync(config.exe)) throw new HttpError(500, `llama-server missing: ${config.exe}`)
+  const exe = model.exe || config.exe
+  if (!fs.existsSync(exe)) throw new HttpError(500, `llama-server missing: ${exe}`)
 
   state = 'loading'
   lastActivity = Date.now()
@@ -475,9 +480,9 @@ async function startModel(id) {
 
   const out = fs.createWriteStream(logPath, { flags: 'a' })
   const args = serverArgs(model)
-  log(`starting ${id}: ${config.exe} ${args.join(' ')}`)
+  log(`starting ${id}: ${exe} ${args.join(' ')}`)
 
-  child = spawn(config.exe, args, {
+  child = spawn(exe, args, {
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe'],
     env: {

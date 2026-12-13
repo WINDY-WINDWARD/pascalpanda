@@ -54,7 +54,7 @@ class Tray:
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Quit", self._quit),
         )
-        self.icon = pystray.Icon("llama-panel", logo_image(64), "llama panel", menu)
+        self.icon = pystray.Icon("llama-panel", logo_image(64), "PascalPanda", menu)
         threading.Thread(target=self.icon.run, daemon=True).start()
 
     def _models_menu(self):
@@ -103,7 +103,7 @@ class Tray:
             return
         self._notified = True
         try:
-            self.icon.notify(" llama panel is still running. Open it from this tray icon. ", "llama panel")
+            self.icon.notify(" PascalPanda is still running. Open it from this tray icon. ", "PascalPanda")
         except Exception:
             pass
 

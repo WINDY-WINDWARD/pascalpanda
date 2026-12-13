@@ -30,7 +30,7 @@ class Panel:
     def __init__(self, client: ProxyClient | None = None):
         theme.enable_dpi_awareness()
         self.root = tk.Tk()
-        self.root.title("llama panel")
+        self.root.title("PascalPanda")
         self.root.configure(bg=theme.SURFACE)
         self.scale = theme.scale_factor(self.root)
         self.type = theme.Type(self.root, self.scale)
@@ -272,7 +272,7 @@ class Panel:
         canvas.create_text(
             pad + logo_size + int(9 * s),
             int(26 * s),
-            text="llama panel",
+            text="PascalPanda",
             anchor="w",
             fill=theme.TEXT,
             font=self.type.title,

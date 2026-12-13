@@ -79,6 +79,48 @@
         "--spec-draft-n-max", "2"
       ]
     },
+    "qwen4-heretic": {
+      "name": "Qwen4 35B A3B Heretic IQ3_XXS (uncensored, 200k)",
+      "file": "models/qwen4-heretic/IQ3_XXS/Qwen4-35B-A3B-Uncensored-Heretic-v3-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+      "context": 204800,
+      "vramMiB": 10803,
+      "args": [
+        "-ngl", "99",
+        "-ub", "128",
+        "--cache-type-k", "q4_0",
+        "--cache-type-v", "q4_0",
+        "-lm", "mmap",
+        "-lzm", "on",
+        "-ot", "per_layer_token_embd=CPU",
+        "-ncmoe", "25",
+        "--spec-type", "draft-mtp",
+        "--spec-draft-n-max", "2"
+      ]
+    },
+    "zaya15-8b": {
+      "name": "ZAYA1.5-8B Diffusion (Vulkan, fast decode, 131k)",
+      "file": "models/zaya15/Zaya1.5-8B-Diffusion-Q5_K_M.gguf",
+      "exe": "bin/llama-vulkan/llama-server.exe",
+      "context": 131072,
+      "vramMiB": 9048,
+      "args": [
+        "-ngl", "99",
+        "--cache-type-k", "q4_0",
+        "--cache-type-v", "q4_0"
+      ]
+    },
+    "zaya15-8b-cuda": {
+      "name": "ZAYA1.5-8B Diffusion (CUDA, fast prefill, 131k)",
+      "file": "models/zaya15/Zaya1.5-8B-Diffusion-Q5_K_M.gguf",
+      "exe": "bin/llama-b13019-mix/llama-server.exe",
+      "context": 131072,
+      "vramMiB": 10527,
+      "args": [
+        "-ngl", "99",
+        "--cache-type-k", "q8_0",
+        "--cache-type-v", "q8_0"
+      ]
+    },
     "qwen3.8-27b": {
       "name": "Qwen3.8-27B Turbo FCFusion IQ2_M (hybrid SSM, medium reasoning)",
       "file": "DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF/Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-IQ2_M.gguf",
@@ -144,6 +186,20 @@
         "--cache-type-v", "q8_0",
         "--reasoning", "on",
         "--reasoning-budget", "2048"
+      ]
+    },
+    "inkling-2-mini": {
+      "name": "Inkling-2-Mini Q3_K_XL (MoE, GPU expert cache, 32k)",
+      "file": "models/inkling-2-mini/Inkling-2-Mini-UD-Q3_K_XL.gguf",
+      "context": 32768,
+      "vramMiB": 10500,
+      "args": [
+        "-ngl", "99",
+        "--cache-type-k", "q8_0",
+        "--cache-type-v", "q8_0",
+        "-cmoe",
+        "--moe-cache-mib", "6400",
+        "--moe-cache-cpu-share", "0"
       ]
     },
     "ornith-9b": {

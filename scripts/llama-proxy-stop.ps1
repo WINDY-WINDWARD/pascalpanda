@@ -55,6 +55,19 @@ if (Test-Path $pidFile) {
     Remove-Item $pidFile -Force -ErrorAction SilentlyContinue
 }
 
+# Belt-and-braces: kill any remaining llama-server even when the pidfile is
+# missing or stale, so the GPU model is offloaded and VRAM frees.
+$strays = Get-Process -Name 'llama-server' -ErrorAction SilentlyContinue
+foreach ($stray in $strays) {
+    Stop-Process -Id $stray.Id -Force -ErrorAction SilentlyContinue
+    Write-Host "Stopped llama-server process $($stray.Id)"
+}
+$gpuFreeBy = (Get-Date).AddSeconds($TimeoutSeconds)
+while ((Get-Date) -lt $gpuFreeBy) {
+    if (-not (Get-Process -Name 'llama-server' -ErrorAction SilentlyContinue)) { break }
+    Start-Sleep -Milliseconds 500
+}
+
 if ($stopped) {
     Write-Host "Proxy stopped."
 } else {
