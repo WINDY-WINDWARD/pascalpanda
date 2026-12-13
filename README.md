@@ -80,6 +80,9 @@ Every claim below comes from a run on the reference machine. The raw output is i
 If you can reproduce or refute a claim, open an issue. See
 [CONTRIBUTORS.md](CONTRIBUTORS.md).
 
+The backend gap is reported upstream:
+[llama.cpp#34604](https://github.com/ggml-org/llama.cpp/issues/34604).
+
 ## What it does
 
 | Piece | Job |

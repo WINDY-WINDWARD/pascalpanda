@@ -87,6 +87,7 @@ llama-bench, `-p 512 -n 128 -r 3`:
 | fa 0 | 3,095 | 13.08 |
 | t16 | 3,086 | 13.34 |
 | `GGML_CUDA_FORCE_MMQ=1` | 3,119 | 13.26 |
+| `GGML_CUDA_DISABLE_FUSION=1` | 2,774 | 11.63 |
 | `-ngl 0` (CPU only, t8) | — | 12.52 |
 | tg64 @ d120000, q8_0 | — | 12.39 |
 | tg64 @ d120000, q4_0 | — | 12.33 |
@@ -243,6 +244,21 @@ The changelog supports this. Between the two builds:
 
 The Vulkan backend got exactly the three kernels this model needs. CUDA got one
 Pascal tweak that made no measurable difference here.
+
+### Fusion is ruled out
+
+Issue #32229 reports that the CUDA mmvq fusion path costs 20 to 36 percent on
+Pascal, and #30334 reports that the fusion check misses sm_61. That would have
+been the obvious explanation, so it was tested:
+
+| Setting | pp512 | tg128 |
+|---|---:|---:|
+| default | 2,864 | 11.84 |
+| `GGML_CUDA_DISABLE_FUSION=1` | 2,774 | 11.63 |
+
+The difference is inside the run-to-run spread. Fusion is not the cause of the
+4x gap. Reported upstream as
+[llama.cpp#34604](https://github.com/ggml-org/llama.cpp/issues/34604).
 
 ## The trade
 
