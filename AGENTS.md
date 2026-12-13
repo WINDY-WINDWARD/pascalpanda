@@ -91,8 +91,9 @@ Each entry in `models` has these fields:
 | `exe` | no | Runtime binary. Defaults to `server.exe` |
 | `args` | no | Extra `llama-server` flags |
 
-`home` at the top of the file is the checkout that holds `bin/` and the model
-files. It is an absolute path. `LLAMA_HOME` overrides it.
+`home` at the top of the file is optional. If it is absent, the proxy uses the
+repository root. It points at the checkout that holds `bin/` and the model files.
+`LLAMA_HOME` overrides it.
 
 ## How to add a model
 

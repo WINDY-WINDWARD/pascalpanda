@@ -134,7 +134,8 @@ corrupt model.
 
 Open `tools/llama-profiles.json`.
 
-1. Set `home` to the absolute path of your checkout. Use forward slashes.
+1. `home` is optional. If you omit it, the proxy uses the repository root. To
+   use a different folder, set it to an absolute path with forward slashes.
 
 ```json
 "home": "C:/Users/<you>/pascalpanda",
@@ -152,7 +153,8 @@ Open `tools/llama-profiles.json`.
 
 3. Delete the profiles that reference models you do not have. Keep at least one.
 
-4. Check that every remaining `file` path exists under `home`.
+4. Check that every remaining `file` path exists under `home`, or under the
+   repository root when `home` is absent.
 
 5. Set `defaultModel` to the id you kept.
 
