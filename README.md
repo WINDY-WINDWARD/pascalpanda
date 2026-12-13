@@ -144,21 +144,35 @@ binds `0.0.0.0` and requires a bearer key for non-loopback clients.
 
 ## Profiles
 
-| Profile | Model | Context | Runtime | Notes |
-|---|---|---:|---|---|
-| `gemma-4-12b` | Gemma 4 12B Heretic Q4_K_M | 200k | CUDA | Fast general model. Reasoning on. |
-| `qwen4-35b` | Qwen4 35B-A3B IQ2_XXS | 200k | CUDA | MoE. GPU expert cache. |
-| `qwen4-35b-quality` | Qwen4 35B-A3B IQ3_XXS | 200k | CUDA | Higher quality, expert layers split. |
-| `qwen4-heretic` | Qwen4 35B-A3B Heretic IQ3_XXS | 200k | CUDA | Uncensored build. |
-| `zaya15-8b` | ZAYA1.5-8B Diffusion Q5_K_M | 131k | **Vulkan** | 5x decode. Best agent model on this card. |
-| `zaya15-8b-cuda` | ZAYA1.5-8B Diffusion Q5_K_M | 131k | CUDA | Same model, 2x prefill. |
-| `qwen3.8-27b` | Qwen3.8-27B IQ2_M | 128k | CUDA | Deep reasoning. |
-| `inkling-2-mini` | Inkling 2 Mini Q3_K_XL | 32k | CUDA | Looped MoE. |
-| `ornith-9b` | Ornith 1.5 9B Q4_K_M | 120k | CUDA | Vision, via `--mmproj`. |
+| Profile | Model | Context | Notes |
+|---|---|---:|---|
+| `gemma-4-12b` | Gemma 4 12B Heretic Q4_K_M | 200k | Fast general model. Reasoning on. |
+| `qwen4-35b` | Qwen4 35B-A3B IQ2_XXS | 200k | MoE. GPU expert cache. |
+| `qwen4-35b-quality` | Qwen4 35B-A3B IQ3_XXS | 200k | Higher quality, expert layers split. |
+| `qwen4-heretic` | Qwen4 35B-A3B Heretic IQ3_XXS | 200k | Uncensored build. |
+| `zaya15-8b` | ZAYA1.5-8B Diffusion Q5_K_M | 131k | 5x decode on Vulkan. Best agent model on this card. |
+| `qwen3.8-27b` | Qwen3.8-27B IQ2_M | 128k | Deep reasoning. |
+| `inkling-2-mini` | Inkling 2 Mini Q3_K_XL | 32k | Looped MoE. |
+| `ornith-9b` | Ornith 1.5 9B Q4_K_M | 120k | Vision, via `--mmproj`. |
+
+## Choosing the backend
+
+The panel has a **CUDA | VULKAN** toggle in the header. Pick the runtime first,
+then pick the model. Every profile uses the selected runtime.
+
+The choice is stored on the proxy and applies at the next model load. A model
+that is already loaded keeps its runtime until you reload it.
+
+| Runtime | When to pick it |
+|---|---|
+| **Vulkan** | Decode matters. Faster on all five models tested, up to 5.06x. |
+| **CUDA** | Prefill matters. 2.2x to 6.2x faster on a cold long prompt. |
+
+A profile can still pin its own binary with `"exe"`, but the shipped profiles do
+not, so the toggle controls everything.
 
 Each profile also carries `vramMiB`, so the panel can show the budget before a
-swap. The `exe` field is optional. If it is absent, the profile uses the global
-runtime.
+swap.
 
 ## Benchmark scripts
 

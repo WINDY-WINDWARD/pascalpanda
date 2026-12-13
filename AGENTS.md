@@ -88,12 +88,15 @@ Each entry in `models` has these fields:
 | `file` | yes | Model path, relative to `home` |
 | `context` | yes | Context window in tokens |
 | `vramMiB` | no | Budget shown in the panel |
-| `exe` | no | Runtime binary. Defaults to `server.exe` |
+| `exe` | no | Pins this profile to one runtime. Leave it out to follow the toggle |
 | `args` | no | Extra `llama-server` flags |
 
 `home` at the top of the file is optional. If it is absent, the proxy uses the
 repository root. It points at the checkout that holds `bin/` and the model files.
 `LLAMA_HOME` overrides it.
+
+`backends` maps a name to a runtime binary. The panel shows one button per entry.
+`defaultBackend` picks the start-up runtime. `LLAMA_BACKEND` overrides it.
 
 ## How to add a model
 
@@ -123,9 +126,11 @@ Measured on the reference card. See `docs/vulkan-findings.md`.
 
 Never assume. Run `python tools/vulkan-vs-cuda.py --only <name>`.
 
-Vulkan decodes faster and prefills slower on every model measured so far. A
-profile can point at a different binary through `exe`. Use that. Do not swap the
-global `server.exe` to change one model.
+Vulkan decodes faster and prefills slower on every model measured so far. The
+runtime is a single toggle, not a per-profile field: `backends` at the top of
+`tools/llama-profiles.json` lists the binaries, and the panel sets the active
+one through `POST /control/backend`. Do not pin a profile unless it genuinely
+cannot run on one of the backends.
 
 ## Benchmark protocol
 

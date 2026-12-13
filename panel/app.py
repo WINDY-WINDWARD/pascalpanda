@@ -277,6 +277,32 @@ class Panel:
             fill=theme.TEXT,
             font=self.type.title,
         )
+
+        # Runtime toggle: cuda | vulkan
+        backends = self.state.get("backends") or []
+        active_backend = self.state.get("backend")
+        if backends:
+            title_w = self._text_width(canvas, "PascalPanda", self.type.title)
+            toggle_x = pad + logo_size + int(9 * s) + title_w + int(20 * s)
+            button_h = int(22 * s)
+            button_y = int(26 * s) - button_h // 2
+            for name in backends:
+                label = name.upper()
+                button_w = max(
+                    int(54 * s),
+                    self._text_width(canvas, label, self.type.button) + int(20 * s),
+                )
+                self._button(
+                    canvas,
+                    toggle_x,
+                    button_y,
+                    button_w,
+                    button_h,
+                    label,
+                    f"backend:{name}",
+                    primary=(name == active_backend),
+                )
+                toggle_x += button_w + int(6 * s)
         state_name = self.state.get("state") or ("offline" if self.proxy_error else "idle")
         lamp_colour = {
             "ready": theme.LIVE,
@@ -694,6 +720,18 @@ class Panel:
         )
 
     def _run_row_action(self, action: str, model_id: str) -> None:
+        if action.startswith("backend:"):
+            name = action.split(":", 1)[1]
+            result = self.client.set_backend(name)
+            if not result.ok:
+                self._note(result.error or "runtime switch failed")
+            else:
+                note = f"runtime {name}"
+                if (result.data or {}).get("reloadRequired"):
+                    note += ", reload the model to apply"
+                self._note(note)
+                self._kick_poll()
+            return
         if action == "load":
             result = self.client.load(model_id)
             if result.ok:

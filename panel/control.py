@@ -93,6 +93,16 @@ class ProxyClient:
         except Exception as error:
             return Result(False, error=_short(error))
 
+    def set_backend(self, name: str) -> Result:
+        try:
+            return Result(
+                True, self._request("/control/backend", "POST", {"backend": name}, timeout=10)
+            )
+        except urllib.error.HTTPError as error:
+            return Result(False, error=_http_message(error))
+        except Exception as error:
+            return Result(False, error=_short(error))
+
     def unload(self, force: bool = False) -> Result:
         suffix = "?force=1" if force else ""
         try:

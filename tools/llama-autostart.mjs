@@ -52,6 +52,13 @@ function loadConfig() {
     process.env.LLAMA_START_TIMEOUT_SECONDS || cfg.proxy?.startTimeoutSeconds || 240,
   )
   const exe = path.resolve(home, cfg.server.exe)
+  const backends = {}
+  for (const [name, rel] of Object.entries(cfg.backends || {})) {
+    backends[name] = path.resolve(home, rel)
+  }
+  const backendNames = Object.keys(backends)
+  const defaultBackend =
+    process.env.LLAMA_BACKEND || cfg.defaultBackend || backendNames[0] || null
   const bindHost = process.env.LLAMA_BIND_HOST || cfg.proxy?.bindHost || host
   const keyFile = path.resolve(
     expandHome(
@@ -71,6 +78,7 @@ function loadConfig() {
       ...entry,
       id,
       path: path.resolve(home, entry.file),
+      pinnedExe: entry.exe ? path.resolve(home, entry.exe) : null,
       exe: entry.exe ? path.resolve(home, entry.exe) : exe,
     }
   }
@@ -86,6 +94,9 @@ function loadConfig() {
     idleMs: idleSeconds * 1000,
     startTimeoutMs: startTimeoutSeconds * 1000,
     exe,
+    backends,
+    backendNames,
+    defaultBackend,
     models,
     defaultModel,
     commonArgs: cfg.proxy?.commonArgs || [],
@@ -100,6 +111,13 @@ try {
   process.exit(1)
 }
 
+// Active runtime. The panel switches it through POST /control/backend.
+let activeBackend = config.defaultBackend
+
+function backendExe() {
+  return config.backends[activeBackend] || config.exe
+}
+
 function checkPaths() {
   let ok = true
   const say = (label, value, exists) => {
@@ -107,10 +125,13 @@ function checkPaths() {
     if (!exists) ok = false
   }
   say('llama-server', config.exe, fs.existsSync(config.exe))
+  for (const [name, exe] of Object.entries(config.backends)) {
+    say(`backend ${name}`, exe, fs.existsSync(exe))
+  }
   for (const model of Object.values(config.models)) {
     say(`model ${model.id}`, model.path, fs.existsSync(model.path))
-    if (model.exe && model.exe !== config.exe) {
-      say(`  runtime ${model.id}`, model.exe, fs.existsSync(model.exe))
+    if (model.pinnedExe) {
+      say(`  pinned runtime ${model.id}`, model.pinnedExe, fs.existsSync(model.pinnedExe))
     }
   }
   return ok
@@ -471,7 +492,7 @@ async function startModel(id) {
   const model = config.models[id]
   if (!model) throw new HttpError(400, `unknown model '${id}'`)
   if (!fs.existsSync(model.path)) throw new HttpError(500, `model file missing: ${model.path}`)
-  const exe = model.exe || config.exe
+  const exe = model.pinnedExe || backendExe()
   if (!fs.existsSync(exe)) throw new HttpError(500, `llama-server missing: ${exe}`)
 
   state = 'loading'
@@ -686,6 +707,8 @@ async function route(req, res) {
         model: currentId,
         modelName: model?.name ?? null,
         context: model?.context ?? null,
+        backend: activeBackend,
+        backends: config.backendNames,
         childPid: child ? child.pid : null,
         uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
         modelUptimeSeconds: loadedAt ? Math.round((Date.now() - loadedAt) / 1000) : 0,
@@ -722,6 +745,27 @@ async function route(req, res) {
       const force = url.searchParams.get('force') === '1'
       await ensureModel(id, force, 15000)
       sendJson(res, 200, { ok: true, model: id })
+      return
+    }
+
+    if (req.method === 'POST' && pathname === '/control/backend') {
+      const raw = await readBody(req)
+      let requested = null
+      try {
+        requested = JSON.parse(raw.toString('utf8')).backend ?? null
+      } catch {
+        throw new HttpError(400, 'body must be JSON with a backend field')
+      }
+      if (!requested || !config.backends[requested]) {
+        throw new HttpError(400, `unknown backend '${requested}', known: ${config.backendNames.join(', ')}`)
+      }
+      activeBackend = requested
+      log(`backend set to ${activeBackend} (${config.backends[activeBackend]})`)
+      sendJson(res, 200, {
+        ok: true,
+        backend: activeBackend,
+        reloadRequired: Boolean(child),
+      })
       return
     }
 
@@ -766,6 +810,7 @@ async function route(req, res) {
       proxyPid: process.pid,
       state,
       model: currentId,
+      backend: activeBackend,
       childPid: child ? child.pid : null,
       activeRequests,
       idleSeconds: config.idleMs / 1000,
