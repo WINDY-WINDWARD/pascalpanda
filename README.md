@@ -52,6 +52,34 @@ So the engine does not pick one backend. It picks per model and per workload.
 The full lab notebook, with every failed tuning attempt and every raw number, is
 in **[docs/vulkan-findings.md](docs/vulkan-findings.md)**.
 
+## Claims and evidence
+
+Every claim below comes from a run on the reference machine. The raw output is in
+`logs/` on that machine and in the lab notebook.
+
+| # | Claim | Evidence | Scope |
+|---|---|---|---|
+| 1 | Vulkan decodes 5.06x faster than CUDA on ZAYA1.5-8B | 59.89 against 11.84 tok/s, `llama-bench -p 512 -n 128` | One GTX 1080 Ti, Windows 11, b12977 |
+| 2 | Vulkan decodes faster on all five models tested | 1.16x to 5.06x, same flags on both sides | Same |
+| 3 | CUDA prefills 2.2x to 6.2x faster | pp512: 2,864 against 460 on ZAYA | Same |
+| 4 | The custom CUDA build is not the cause | Official CUDA b12977 gives 13.41 tok/s, against 14.01 for the custom build | Same |
+| 5 | CUDA decode is near CPU decode on ZAYA | CPU-only 12.52 tok/s, CUDA 14.01 tok/s | Custom build, `-ngl 0` |
+| 6 | The full 131k window fits in 11 GB | q4_0 KV, peak 9,048 MiB, 5.07 GiB RAM free | ZAYA Q5_K_M |
+| 7 | Vulkan q4_0 is the best ZAYA config at depth | 174 prefill, 28.81 decode, 130,893 tokens | Same |
+
+### Not claimed
+
+| Tempting claim | Why not |
+|---|---|
+| "Vulkan is faster on Pascal" | Five models on one card. Dense models gain the least. |
+| "CUDA is broken" | The official build shows the same result. It is a tuning gap, not a fault. |
+| "The cause is the FP16 rate" | That is a hypothesis. The changelog supports it. Nothing measures it. |
+| "5x at every depth" | It is 2.1x at 120k on ZAYA. The 5x figure is short context. |
+| "These are absolute speeds" | The table compares backends. Absolute speed depends on depth and quant. |
+
+If you can reproduce or refute a claim, open an issue. See
+[CONTRIBUTORS.md](CONTRIBUTORS.md).
+
 ## What it does
 
 | Piece | Job |
@@ -169,6 +197,7 @@ logs/                      Run output (not tracked)
 |---|---|
 | [INSTALL.md](INSTALL.md) | Setup from a bare Windows machine. Written for agents. |
 | [AGENTS.md](AGENTS.md) | Rules for an agent that works on this repository. |
+| [CONTRIBUTORS.md](CONTRIBUTORS.md) | How to contribute, and what to measure. |
 | [docs/vulkan-findings.md](docs/vulkan-findings.md) | The backend comparison, in full. |
 | [docs/local-models.md](docs/local-models.md) | Model notes, flags and pinned commits. |
 | [docs/model-matrix.md](docs/model-matrix.md) | Model, quant and context matrix. |

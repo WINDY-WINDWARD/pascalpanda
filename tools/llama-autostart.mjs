@@ -25,6 +25,9 @@ const pidFile = path.join(logsDir, 'llama-autostart.pid')
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
+// Expand a leading ~ so the profile file can stay portable.
+const expandHome = (p) => (p.startsWith('~') ? path.join(os.homedir(), p.slice(1)) : p)
+
 function log(message) {
   const stamp = new Date().toISOString()
   console.log(`${stamp} ${message}`)
@@ -51,7 +54,9 @@ function loadConfig() {
   const exe = path.resolve(home, cfg.server.exe)
   const bindHost = process.env.LLAMA_BIND_HOST || cfg.proxy?.bindHost || host
   const keyFile = path.resolve(
-    process.env.LLAMA_KEY_FILE || cfg.proxy?.keyFile || path.join(scriptDir, 'llama.key'),
+    expandHome(
+      process.env.LLAMA_KEY_FILE || cfg.proxy?.keyFile || path.join(scriptDir, 'llama.key'),
+    ),
   )
   let apiKey = null
   try {
