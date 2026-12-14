@@ -681,6 +681,8 @@ class Panel:
             return
         if action in ("load", "unload"):
             threading.Thread(target=self._run_row_action, args=(action, model_id), daemon=True).start()
+        elif action.startswith("backend:"):
+            threading.Thread(target=self._run_row_action, args=(action, model_id), daemon=True).start()
         elif action == "proxy":
             self._toggle_proxy()
         elif action == "key":
@@ -726,11 +728,13 @@ class Panel:
             if not result.ok:
                 self._note(result.error or "runtime switch failed")
             else:
+                self.state["backend"] = name
                 note = f"runtime {name}"
                 if (result.data or {}).get("reloadRequired"):
                     note += ", reload the model to apply"
                 self._note(note)
                 self._kick_poll()
+            self._dirty = True
             return
         if action == "load":
             result = self.client.load(model_id)
