@@ -118,6 +118,54 @@ function backendExe() {
   return config.backends[activeBackend] || config.exe
 }
 
+// A llama-server left behind by an earlier crash still owns the port. The proxy
+// cannot adopt it, so it would wait forever for a port that never frees.
+function listenPid(port) {
+  try {
+    const out = execFileSync('netstat', ['-ano', '-p', 'tcp'], { encoding: 'utf8' })
+    for (const line of out.split(/\r?\n/)) {
+      if (!line.includes('LISTENING')) continue
+      if (!new RegExp(`:${port}\\s`).test(line)) continue
+      const parts = line.trim().split(/\s+/)
+      const pid = Number(parts[parts.length - 1])
+      if (pid) return pid
+    }
+  } catch {
+    // netstat unavailable, let the start attempt report the failure
+  }
+  return null
+}
+
+function imageName(pid) {
+  try {
+    const out = execFileSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], {
+      encoding: 'utf8',
+    })
+    const match = out.match(/"([^"]+)"/)
+    return match ? match[1].toLowerCase() : null
+  } catch {
+    return null
+  }
+}
+
+async function clearStaleServer() {
+  const pid = listenPid(config.serverPort)
+  if (!pid) return
+  if (child && child.pid === pid) return
+  const name = imageName(pid)
+  if (name && name.startsWith('llama-server')) {
+    log(`stale llama-server pid ${pid} owns port ${config.serverPort}, stopping it`)
+    try {
+      execFileSync('taskkill', ['/PID', String(pid), '/F'], { stdio: 'ignore' })
+    } catch {
+      // already gone
+    }
+    await sleep(1500)
+    return
+  }
+  throw new HttpError(500, `port ${config.serverPort} is used by ${name || 'another program'}`)
+}
+
 function checkPaths() {
   let ok = true
   const say = (label, value, exists) => {
@@ -494,6 +542,8 @@ async function startModel(id) {
   if (!fs.existsSync(model.path)) throw new HttpError(500, `model file missing: ${model.path}`)
   const exe = model.pinnedExe || backendExe()
   if (!fs.existsSync(exe)) throw new HttpError(500, `llama-server missing: ${exe}`)
+
+  await clearStaleServer()
 
   state = 'loading'
   lastActivity = Date.now()
