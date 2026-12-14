@@ -599,9 +599,12 @@ class Panel:
                 font=self.type.row_meta,
             )
 
-            if active and state_name in ("ready", "loading"):
-                label = "Unload" if state_name == "ready" else "Loading…"
-                action = "unload" if state_name == "ready" else None
+            if active and state_name == "ready":
+                label = "Unload"
+                action = "unload"
+            elif state_name == "loading":
+                label = "Loading…" if profile.get("id") == self.state.get("loadingModel") else "Wait"
+                action = None
             else:
                 label = "Load"
                 action = "load"
@@ -741,6 +744,8 @@ class Panel:
             if result.ok:
                 self._note(f"{model_id} ready")
                 self._kick_poll()
+            elif result.code == "busy" and "still loading" in (result.error or ""):
+                self._note(result.error or "another model is loading")
             elif result.code == "busy":
                 self.queue.put(("ask_load", model_id))
             else:

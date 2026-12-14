@@ -114,6 +114,10 @@ try {
 // Active runtime. The panel switches it through POST /control/backend.
 let activeBackend = config.defaultBackend
 
+// One load at a time. A second request for the same model is answered at once.
+// A request for a different model is refused instead of queued.
+let loadInFlight = null
+
 function backendExe() {
   return config.backends[activeBackend] || config.exe
 }
@@ -759,6 +763,7 @@ async function route(req, res) {
         context: model?.context ?? null,
         backend: activeBackend,
         backends: config.backendNames,
+        loadingModel: loadInFlight,
         childPid: child ? child.pid : null,
         uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
         modelUptimeSeconds: loadedAt ? Math.round((Date.now() - loadedAt) / 1000) : 0,
@@ -793,7 +798,19 @@ async function route(req, res) {
       const id = resolveModelId(requested)
       if (!id) throw new HttpError(400, `unknown model '${requested}'`)
       const force = url.searchParams.get('force') === '1'
-      await ensureModel(id, force, 15000)
+      if (loadInFlight) {
+        if (loadInFlight === id) {
+          sendJson(res, 200, { ok: true, model: id, already: true })
+          return
+        }
+        throw new HttpError(409, `busy: ${loadInFlight} is still loading`)
+      }
+      loadInFlight = id
+      try {
+        await ensureModel(id, force, 15000)
+      } finally {
+        loadInFlight = null
+      }
       sendJson(res, 200, { ok: true, model: id })
       return
     }
@@ -821,6 +838,7 @@ async function route(req, res) {
 
     if (req.method === 'POST' && pathname === '/control/unload') {
       const force = url.searchParams.get('force') === '1'
+      if (loadInFlight) throw new HttpError(409, `busy: ${loadInFlight} is still loading`)
       if (activeRequests > 0 && !force) {
         throw new HttpError(409, `${activeRequests} request(s) in flight, pass force=1 to stop anyway`)
       }
